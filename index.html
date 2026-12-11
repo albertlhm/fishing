@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>奥术摸鱼大师 · 文字版 V3.0</title>
+<meta name="description" content="以文字重制的钓鱼养成游戏：17 张水域、1122 种鱼获、九级稀有度、装备、专精天赋、每日/每周/每月任务与 260 项成就。纯静态，本地存档。">
+<meta name="theme-color" content="#071219">
+<script>
+// 尽早应用主题与导航状态，避免首屏闪白 / 菜单跳动
+try {
+  var t = localStorage.getItem('arcane-theme');
+  if (t !== 'light' && t !== 'dark') t = 'dark';
+  document.documentElement.setAttribute('data-theme', t);
+  if (localStorage.getItem('arcane-nav-collapsed') === '1') {
+    document.documentElement.classList.add('nav-collapsed');
+  }
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-tab="fish">
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="topbar-line">
+      <div class="brand-wrap">
+        <span class="logo-mark" aria-hidden="true">◈</span>
+        <span class="brand"><b>奥术摸鱼大师</b><small>ARCANE RELAX · V3.1</small></span>
+        <span class="title-chip" id="h-title" hidden></span>
+      </div>
+      <div class="player-id compact">
+        <span class="avatar" aria-hidden="true">⌁</span>
+        <span class="player-name"><b>潮汐旅人</b><em id="h-level">Lv.1</em></span>
+      </div>
+      <div class="exp-wrap compact">
+        <div class="exp-meta"><span>经验</span><span id="h-exp">0 / 129</span></div>
+        <div class="expbar"><i id="h-expbar"></i><u id="h-exp-pct">0%</u></div>
+      </div>
+      <div class="resource-line compact">
+        <div class="res res-gold"><span class="res-ico">◉</span><span class="res-k">金币</span><b id="h-gold">0</b></div>
+        <div class="res res-relic"><span class="res-ico">✦</span><span class="res-k">遗物</span><b id="h-relics">0</b></div>
+        <div class="res res-frag"><span class="res-ico">◆</span><span class="res-k">碎片</span><b id="h-fragments">0</b></div>
+        <div class="res res-point" id="hcard-points"><span class="res-ico">✧</span><span class="res-k">属性点</span><b id="h-points">0</b></div>
+        <div class="res res-status"><span class="res-ico">⌁</span><span class="res-k">状态</span><b id="h-status">离线待机</b></div>
+      </div>
+      <div class="topbar-tools">
+        <span class="clock" id="clock">00:00</span>
+        <button class="iconbtn" id="theme-btn" data-act="theme" title="切换明暗主题" aria-label="切换明暗主题">☀</button>
+        <button class="iconbtn menu-btn" id="menu-btn" data-act="menu" title="打开菜单" aria-label="打开菜单">☰</button>
+      </div>
+    </div>
+    <div class="top-detail" aria-hidden="true">
+      <span id="h-attrs"></span>
+      <span id="h-where"></span>
+      <span id="h-gearline"></span>
+    </div>
+  </header>
+
+  <nav class="sidebar" id="tabs" aria-label="主菜单"></nav>
+  <div class="scrim" id="scrim" data-act="menu" hidden></div>
+
+  <main class="screen" id="screen"></main>
+  <aside class="sidepanel" id="sidepanel" aria-label="钓获与统计"></aside>
+
+  <nav class="dock" id="dock" aria-label="快捷导航"></nav>
+  <div class="toast" id="toast" aria-live="polite"></div>
+</div>
+
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
