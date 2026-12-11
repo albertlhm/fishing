@@ -424,7 +424,6 @@
       ach: {},
       title: null,
       talents: {},
-      talentPointsEarned: 0,
       fishValue: {},
       // 遗物商店：生效中的增益 + 本周兑换记录（按周 key 存，跨周自动失效）
       shop: { buffs: [], exchange: {} },
@@ -437,7 +436,6 @@
       onlineCasts: 0, offlineCasts: 0, chestsOpened: 0, gearUpgrades: 0, npcSold: 0,
       relicsTotal: 0, rodLevelsGained: 0, loginDays: 0, lastDay: null,
       weatherCasts: {}, baitCasts: {}, biomeCasts: {},
-      goldEarned: 0, expEarned: 0,
       firstLegendary: 0, firstMythic: 0, firstExotic: 0, firstArcane: 0,
     };
   }
@@ -598,7 +596,6 @@
         state.quests = parsed.quests && typeof parsed.quests === 'object' ? parsed.quests : {};
         state.ach = parsed.ach && typeof parsed.ach === 'object' ? parsed.ach : {};
         state.talents = parsed.talents && typeof parsed.talents === 'object' ? parsed.talents : {};
-        state.talentPointsEarned = Number.isFinite(parsed.talentPointsEarned) ? Math.max(0, Math.floor(parsed.talentPointsEarned)) : masteryTotalLevels();
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
         state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
@@ -711,7 +708,6 @@
       entry.prog -= need;
       entry.lv += 1;
       completed += 1;
-      state.talentPointsEarned = (state.talentPointsEarned || 0) + 1;
       need = masteryRequired(rarity, entry.lv);
     }
     return completed ? { rarity, completed, lv: entry.lv } : null;
@@ -883,8 +879,6 @@
     const t = s.tally;
     s.gold += r.gold;
     s.exp += r.exp;
-    t.goldEarned = (t.goldEarned || 0) + r.gold;
-    t.expEarned = (t.expEarned || 0) + r.exp;
     s.casts += 1;
     s.totalRelicDrops += r.relics > 0 ? 1 : 0;
     s.relics += r.relics;
@@ -1369,8 +1363,7 @@
   }
 
   function talentState() {
-    const earned = Math.max(masteryTotalLevels(), Number(state.talentPointsEarned) || 0);
-    state.talentPointsEarned = earned;
+    const earned = masteryTotalLevels();
     let spent = 0;
     for (const rank of Object.values(state.talents)) spent += talentCostFor(rank || 0);
     const available = Math.max(0, earned - spent);
@@ -1562,27 +1555,6 @@
     s.tally.npcSold += n;
     save();
     return { ok: true, msg: `卖出 ${def.n} ×${fmt(n)}，获得 ${fmt(gold)} 金币。`, gold, count: n };
-  }
-
-
-  function sellFishBatch(ids) {
-    const s = state;
-    const unique = Array.from(new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string')));
-    let gold = 0, count = 0, kinds = 0;
-    for (const id of unique) {
-      const have = s.fish[id] || 0;
-      if (!have || !fishById.has(id)) continue;
-      gold += fishStackValue(id);
-      count += have;
-      kinds += 1;
-      s.fish[id] = 0;
-      s.fishValue[id] = 0;
-    }
-    if (!count) return { ok: false, msg: '所选鱼种已售罄。' };
-    s.gold += gold;
-    s.tally.npcSold += count;
-    save();
-    return { ok: true, msg: `批量卖出 ${fmt(count)} 条（${kinds} 种），获得 ${fmt(gold)} 金币。`, gold, count, kinds };
   }
 
   function buyRod(id) {
@@ -1847,7 +1819,6 @@
       state.quests = parsed.quests || {};
       state.ach = parsed.ach || {};
       state.talents = parsed.talents || {};
-      state.talentPointsEarned = Number.isFinite(parsed.talentPointsEarned) ? Math.max(0, Math.floor(parsed.talentPointsEarned)) : masteryTotalLevels();
       state.fishValue = parsed.fishValue || {};
       state.shop = normalizeShop(parsed.shop);
       state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
@@ -1876,7 +1847,7 @@
     maximumFishQuantity, computeRareFishHardPity, gearStatsAtLevel, gearUpgradeCost, qualityStarsFor,
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
     load, save, on, settle, startRun, stopRun, rename, normalizeName,
-    sellFish, sellFishBatch, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
+    sellFish, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
     unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear, watersidePublic,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,
     fmt,
