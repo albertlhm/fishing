@@ -44,6 +44,7 @@
     tab: 'fish', codexBiome: null, confirmReset: false,
     questPeriod: 'daily', achCat: 'all', achOnlyClaimable: false,
     shopQty: { relic: 1, fragment: 1, frag: 1 },
+    bagSort: 'rarity', bagSearch: '', bagSelected: {}, codexRarity: 'all',
     drawerOpen: false,
   };
   const feedBuffer = [];       // {type:'catch',r} | {type:'sys',text,cls}
@@ -51,6 +52,7 @@
   let fishDom = null;
   let sideDom = null;
   let toastTimer = null;
+  let titleFlashUntil = 0;
 
   function toast(msg, ok = true) {
     toastEl.textContent = msg;
@@ -475,6 +477,7 @@
       pushFeed({ type: 'catch', r });
       if (r.levelUps) ups += r.levelUps;
       if (r.mastery) mastery.push(r.mastery);
+      if (r.kind === 'fish' && RI(r.rarity) >= 6) { flashTitle(r.fish.n); playRare(); }
       if (RI(r.rarity) >= 5 && view.tab !== 'fish') {
         const nm = r.kind === 'fish' ? r.fish.n : r.kind === 'gear' ? r.gear.name : '遗物';
         toast(`★ ${RN(r.rarity)}　${nm}`, true);
@@ -509,6 +512,11 @@
     updateHud();
     updateSideStats();
   }
+
+  function flashTitle(name) { titleFlashUntil = Date.now() + 1800; document.title = `★ ${name}！· 奥术摸鱼大师`; setTimeout(() => { updateDocumentTitle(); }, 1800); }
+  function updateDocumentTitle() { if (Date.now() < titleFlashUntil) return; const r = A.state.run; document.title = r ? `钓鱼中 ${r.totalCasts - r.remaining}/${r.totalCasts} · 奥术摸鱼大师` : '奥术摸鱼大师'; }
+  function soundOn() { try { return localStorage.getItem('arcane-sound') === '1'; } catch (_) { return false; } }
+  function playRare() { if (!soundOn() || !window.AudioContext) return; const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = .05; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .12); }
 
   // ---------- 钓鱼主页 ----------
   function buildFish() {
@@ -558,10 +566,10 @@
             </span>
           </div>
           <div class="fish-attrs-line">
-            <span>力 <b id="f-str">${num(eff.strength)}</b></span>
-            <span>智 <b id="f-int">${num(eff.intelligence)}</b></span>
-            <span>运 <b id="f-luk">${num(eff.luck)}</b></span>
-            <span>耐 <b id="f-end">${num(eff.endurance)}</b></span>
+            <span title="力量：提高单杆可钓鱼数量与泰坦鱼收益">力 <b id="f-str">${num(eff.strength)}</b></span>
+            <span title="智力：提高经验倍率与单杆金币">智 <b id="f-int">${num(eff.intelligence)}</b></span>
+            <span title="运气：提高高稀有度鱼获概率">运 <b id="f-luk">${num(eff.luck)}</b></span>
+            <span title="耐力：决定每轮杆数（耐力 × 2）">耐 <b id="f-end">${num(eff.endurance)}</b></span>
           </div>
         </div>
       </section>
@@ -640,7 +648,7 @@
         ` · <span class="gold">+${num(s.run.gold)}</span> 金` +
         ` · +${num(s.run.exp)} 经验` +
         ` · 鱼 ${num(s.run.fish)} 条` +
-        ` · <span class="countdown">${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
+        ` · <span class="countdown" title="距下一次自动抛杆的倒计时">下杆 ${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
       fishDom.bar.style.width = pct(done, s.run.totalCasts) + '%';
       // 「在线垂钓中」已由顶栏状态承担，这里只留离线说明与快捷入口，避免重复
       fishDom.status.innerHTML =
@@ -653,7 +661,7 @@
       fishDom.btn.classList.add('primary');
       fishDom.round.textContent = '';
       fishDom.meta.innerHTML =
-        `一轮 <b>${num(total)}</b> 杆 · 耐力 ${num(eff.endurance)}×2 · 每 6 秒/杆 · 离线自动结算`;
+        `一轮 <b>${num(total)}</b> 杆 · 耐力 ${num(eff.endurance)}×2 · <span title="每次自动抛杆之间的固定间隔">每 6 秒/杆</span> · 离线自动结算`;
       fishDom.bar.style.width = '0%';
       fishDom.status.innerHTML =
         '<span class="status-pill">还没开始这一轮</span>' +
@@ -806,7 +814,8 @@
       .filter(([, n]) => n > 0)
       .map(([id, n]) => ({ def: A.fishById.get(id), n }))
       .filter((x) => x.def)
-      .sort((a, b) => RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
+      .filter((x) => !view.bagSearch || x.def.n.toLowerCase().includes(view.bagSearch.toLowerCase()))
+      .sort((a, b) => view.bagSort === 'price' ? b.def.p - a.def.p : view.bagSort === 'qty' ? b.n - a.n : RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
   }
   function renderBag() {
     const list = fishList();
@@ -821,7 +830,8 @@
       const stack = A.fishStackValue(it.def.id);
       const unit = it.n > 0 ? stack / it.n : it.def.p;
       const titan = unit > it.def.p + 0.5 ? '<span class="chip tchip">泰坦</span>' : '';
-      return `<div class="row">
+      return `<div class="row" data-fish-id="${it.def.id}">
+        <label class="pick"><input type="checkbox" data-act="bagsel" data-id="${it.def.id}" ${view.bagSelected[it.def.id] ? 'checked' : ''} aria-label="选择 ${esc(it.def.n)}"></label>
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
         <div class="main">
           <span class="name ${rc}">${esc(it.def.n)} <span class="chip ${rc}">${RN(it.def.r)}</span>${titan}</span>
@@ -836,9 +846,11 @@
       </div>`;
     }).join('');
     const more = list.length > 80 ? `<div class="note" style="margin-top:8px">… 另有 ${list.length - 80} 种鱼未列出，可直接全部卖出</div>` : '';
+    const selected = Object.keys(view.bagSelected).filter((id) => view.bagSelected[id] && A.state.fish[id] > 0);
     return `<div class="panel">
       <div class="panel-head"><h2>鱼篓 · ${num(totalQty)} 条</h2>
         <button class="btn sm" data-act="sellAll">全部卖出 ${cn(totalGold)} 金</button></div>
+      <div class="bag-tools"><input data-act="bagsearch" value="${esc(view.bagSearch)}" placeholder="搜索鱼名" aria-label="搜索鱼名"><select data-act="bagsort" aria-label="鱼篓排序"><option value="rarity" ${view.bagSort==='rarity'?'selected':''}>按稀有度</option><option value="price" ${view.bagSort==='price'?'selected':''}>按单价</option><option value="qty" ${view.bagSort==='qty'?'selected':''}>按数量</option></select><button class="btn sm" data-act="bagsell" ${selected.length?'':'disabled'}>卖出已选 ${selected.length} 种</button></div>
       <div class="rows">${rows}</div>${more}</div>`;
   }
 
@@ -1176,6 +1188,7 @@
       if ((s.codex[f.id] || 0) > 0) byR[f.r].got += 1;
     }
     const gotAll = Object.values(byR).reduce((a, x) => a + x.got, 0);
+    const filter = `<div class="chipbar"><button class="chipbtn${view.codexRarity==='all'?' on':''}" data-act="codexRarity" data-id="all">全部</button>${A.RARITY_ORDER.filter(r=>byR[r]).map(r=>`<button class="chipbtn r-${r}${view.codexRarity===r?' on':''}" data-act="codexRarity" data-id="${r}">${RN(r)}</button>`).join('')}</div>`;
     const coll = A.RARITY_ORDER.filter((r) => byR[r]).map((r) => {
       const d = byR[r];
       return `<span class="chip r-${r}" style="margin:2px 4px 2px 0">${RN(r)} ${d.got}/${d.total}</span>`;
@@ -1195,7 +1208,8 @@
     return `<div class="panel">
         <div class="panel-head"><h2>图鉴</h2><span class="hint">${esc(b.name)} ${gotAll}/${pool.length}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-        <div>${coll}</div>
+        ${filter}<div>${coll}</div>
+        <div class="codex-list">${pool.filter(f=>view.codexRarity==='all'||f.r===view.codexRarity).map(f=>{const got=s.codex[f.id]>0;return `<article class="codex-fish ${got?'':'unknown'}"><b class="r-${f.r}">${got?esc(f.n):'???'}</b><span>${got?esc(f.d || f.desc || '暂无描述'):'尚未钓获 · ？？？'}</span><em>${RN(f.r)} · ${got?'已发现':'剪影'}</em></article>`}).join('')}</div>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>专精 · Lv${bonus.level}</h2>
@@ -1291,6 +1305,10 @@
   }
   function renderMore() {
     const s = A.state;
+    const met = s.metrics || { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} };
+    const hours = Math.max(1 / 60, (Date.now() - met.startedAt) / 3600000);
+    const rarityStats = A.RARITY_ORDER.map(r => met.rarity[r] ? `<span class="chip r-${r}">${RN(r)} ${num(met.rarity[r])}</span>` : '').join('') || '暂无鱼获';
+    const biomeStats = Object.entries(met.biome).sort((a,b)=>b[1]-a[1]).map(([id,n]) => `<span class="chip">${esc((A.biomeById.get(id)||{}).name||id)} ${num(n)}</span>`).join('') || '暂无鱼获';
     const t = A.today();
     const checked = s.checkin.last === t;
     const nextCycle = checked
@@ -1312,6 +1330,7 @@
       ['最佳鱼获', s.history.best ? `${esc(s.history.best.name)}（${RN(s.history.best.rarity)}）` : '—'],
     ].map(([k, v]) => `<div class="card"><span class="k">${k}</span><span class="v" style="font-size:13px">${v}</span></div>`).join('');
     return `
+      <div class="panel"><div class="panel-head"><h2>效率统计</h2><span class="hint">从本存档开始累计</span></div><div class="cards"><div class="card"><span class="k">每小时金币</span><span class="v">${cn(met.gold / hours)}</span></div><div class="card"><span class="k">每小时经验</span><span class="v">${cn(met.exp / hours)}</span></div></div><div class="note" style="margin-top:10px">稀有度分布：${rarityStats}</div><div class="note" style="margin-top:8px">水域产量：${biomeStats}</div></div>
       <div class="panel help-panel" id="help-panel">
         <div class="panel-head"><h2>怎么玩</h2><span class="hint">新手先看这里</span></div>
         <p class="help-lead">这是一款纯文字钓鱼养成游戏：点「开始钓鱼」自动抛竿，钓到的鱼进鱼篓，卖出换金币，再用金币解锁更深的水域、更好的鱼竿与鱼饵。</p>
@@ -1445,6 +1464,12 @@
 
       case 'sell': after(A.sellFish(id, n || null)); return;
       case 'sellAll': after(A.sellFish('all')); return;
+      case 'bagsel': view.bagSelected[id] = !view.bagSelected[id]; return;
+      case 'bagsell': {
+        let gold = 0, count = 0;
+        Object.keys(view.bagSelected).forEach(fid => { if (view.bagSelected[fid]) { const r = A.sellFish(fid); if (r.ok) { gold += r.gold; count += r.count; } } });
+        view.bagSelected = {}; toast(count ? `卖出 ${num(count)} 条鱼，获得 ${cn(gold)} 金` : '未选择鱼获', count > 0); updateHud(); render(); return;
+      }
 
       case 'buyrod': after(A.buyRod(id)); return;
       case 'equiprod': after(A.equipRod(id)); return;
@@ -1481,6 +1506,7 @@
       case 'resetstats': after(A.resetStats()); return;
 
       case 'codexBiome': view.codexBiome = id; render(); return;
+      case 'codexRarity': view.codexRarity = id; render(); return;
 
       case 'qperiod': view.questPeriod = id; render(); return;
       case 'qreroll': after(A.rerollQuests(id)); return;
@@ -1499,6 +1525,7 @@
       case 'fragex': after(A.fragmentToRelic(view.shopQty.frag || 1)); return;
 
       case 'theme': toggleTheme(); return;
+      case 'sound': { const on = !soundOn(); try { localStorage.setItem('arcane-sound', on ? '1' : '0'); } catch (_) {} toast(`稀有鱼提示音已${on ? '开启' : '关闭'}`); return; }
       case 'checkin': after(A.checkin()); return;
 
       case 'export': {
@@ -1557,8 +1584,13 @@
     view.shopQty[el.dataset.id] = Number(el.value) || 1;
     render();
   });
+  document.addEventListener('input', (e) => { const el = e.target; if (el && el.dataset.act === 'bagsearch') { view.bagSearch = el.value; render(); } });
+  document.addEventListener('change', (e) => { const el = e.target; if (el && el.dataset.act === 'bagsort') { view.bagSort = el.value; render(); } });
+  document.addEventListener('contextmenu', (e) => { const row = e.target.closest('[data-fish-id]'); if (!row) return; e.preventDefault(); const id = row.dataset.fishId; const a = prompt('鱼篓操作：输入 1、10、all，或 codex 查看图鉴', '1'); if (a === 'codex') { view.codexBiome = A.fishById.get(id).b; setTab('codex'); } else if (a === '1' || a === '10' || a === 'all') { const r = A.sellFish(id, a === 'all' ? null : Number(a)); toast(r.msg, r.ok); updateHud(); render(); } });
 
   document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); document.querySelector('[data-act="export"]').click(); return; }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) { if (e.code === 'Space') { e.preventDefault(); document.querySelector('[data-act="toggleRun"]')?.click(); return; } if (/^[1-9]$/.test(e.key) && TABS[Number(e.key)-1]) { setTab(TABS[Number(e.key)-1].id); return; } }
     if (e.key === 'Escape') {
       const modal = $('rename-modal');
       const pack = $('pack-modal');
@@ -1591,6 +1623,7 @@
       if (view.tab === 'fish') updateFishBar();
       if (view.tab === 'quest') render();
     }
+    updateDocumentTitle();
     updateHud();
     if (view.tab === 'fish') updateFishBar();
   }

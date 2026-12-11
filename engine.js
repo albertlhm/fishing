@@ -414,6 +414,7 @@
       gearSeq: 1,
       equipped: {},
       mastery: {},
+      metrics: { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} },
       pity: { exCur: 0, exMax: 0, arCur: 0, arMax: 0 },
       casts: 0, totalFish: 0, totalGear: 0, totalChests: 0, totalRelicDrops: 0,
       checkin: { last: null, cycle: 1 },
@@ -596,6 +597,8 @@
         state.quests = parsed.quests && typeof parsed.quests === 'object' ? parsed.quests : {};
         state.ach = parsed.ach && typeof parsed.ach === 'object' ? parsed.ach : {};
         state.talents = parsed.talents && typeof parsed.talents === 'object' ? parsed.talents : {};
+        state.metrics = Object.assign({ startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} }, parsed.metrics || {});
+        state.metrics.rarity = state.metrics.rarity || {}; state.metrics.biome = state.metrics.biome || {};
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
         state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
@@ -879,6 +882,9 @@
     const t = s.tally;
     s.gold += r.gold;
     s.exp += r.exp;
+    const met = s.metrics || (s.metrics = { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} });
+    met.gold += r.gold || 0; met.exp += r.exp || 0;
+    if (r.biomeId) met.biome[r.biomeId] = (met.biome[r.biomeId] || 0) + (r.fish ? r.quantity : 0);
     s.casts += 1;
     s.totalRelicDrops += r.relics > 0 ? 1 : 0;
     s.relics += r.relics;
@@ -902,6 +908,7 @@
       s.fishValue[f.id] = base + (r.unitSell || f.p) * r.quantity;
       s.codex[f.id] = (s.codex[f.id] || 0) + r.quantity;
       s.totalFish += r.quantity;
+      met.rarity[f.r] = (met.rarity[f.r] || 0) + r.quantity;
       const m = addMasteryProgress(f, r.quantity);
       if (m) r.mastery = m;
       if (f.r === 'legendary') t.firstLegendary = 1;
