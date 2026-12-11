@@ -397,6 +397,7 @@
       v: 1,
       createdAt: Date.now(),
       level: 1, exp: 0, gold: 0, relics: 0, fragments: 0,
+      name: '潮汐旅人',
       base: { strength: 0, intelligence: 0, luck: 0, endurance: 100 },
       unspent: 0,
       biome: 'b_001',
@@ -435,6 +436,21 @@
       weatherCasts: {}, baitCasts: {}, biomeCasts: {},
       firstLegendary: 0, firstMythic: 0, firstExotic: 0, firstArcane: 0,
     };
+  }
+
+  // 玩家名：旧档缺字段补默认，最长 16 字，去掉控制字符
+  function normalizeName(raw) {
+    if (typeof raw !== 'string') return '潮汐旅人';
+    const clean = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16);
+    return clean || '潮汐旅人';
+  }
+
+  function rename(value) {
+    const name = normalizeName(value);
+    if (!name) return { ok: false, msg: '名字不能为空。' };
+    state.name = name;
+    save();
+    return { ok: true, msg: `已改名为「${name}」。` };
   }
 
   // 旧档兼容：补齐 shop 字段，不改任何已有数值
@@ -560,6 +576,7 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         state = Object.assign(newState(), parsed);
+        state.name = normalizeName(parsed.name);
         state.base = Object.assign({ strength: 0, intelligence: 0, luck: 0, endurance: 100 }, parsed.base || {});
         state.pity = Object.assign({ exCur: 0, exMax: 0, arCur: 0, arMax: 0 }, parsed.pity || {});
         state.checkin = Object.assign({ last: null, cycle: 1 }, parsed.checkin || {});
@@ -1738,6 +1755,7 @@
       const parsed = JSON.parse(decodeURIComponent(escape(atob(text.trim()))));
       if (!parsed || typeof parsed !== 'object' || !parsed.base) throw new Error('bad');
       state = Object.assign(newState(), parsed);
+      state.name = normalizeName(parsed.name);
       state.tally = Object.assign(newTally(), parsed.tally || {});
       state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
       state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
@@ -1771,7 +1789,7 @@
     weatherFor, currentWeather, fishRarityProbabilities, categoryProbabilities,
     maximumFishQuantity, computeRareFishHardPity, gearStatsAtLevel, gearUpgradeCost, qualityStarsFor,
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
-    load, save, on, settle, startRun, stopRun,
+    load, save, on, settle, startRun, stopRun, rename, normalizeName,
     sellFish, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill,
     unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,

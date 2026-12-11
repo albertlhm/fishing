@@ -59,6 +59,31 @@
     toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 2400);
   }
 
+  // ---------- 改名弹窗 ----------
+  function openRename() {
+    const modal = $('rename-modal');
+    const input = $('rename-input');
+    if (!modal || !input) return;
+    input.value = A.state.name || '潮汐旅人';
+    modal.hidden = false;
+    input.focus();
+    input.select();
+  }
+  function closeRename() {
+    const modal = $('rename-modal');
+    if (modal) modal.hidden = true;
+  }
+  function saveRename() {
+    const input = $('rename-input');
+    if (!input) return;
+    const res = A.rename(input.value);
+    toast(res.msg, res.ok);
+    if (res.ok) {
+      closeRename();
+      updateHud();
+    }
+  }
+
   // ---------- 主题 / 抽屉 ----------
   const THEME_KEY = 'arcane-theme';
   const NAV_KEY = 'arcane-nav-collapsed';
@@ -106,6 +131,8 @@
     const need = A.LEVEL_EXP(s.level);
     const expP = pct(s.exp, need);
 
+    const nameEl = $('h-name');
+    if (nameEl) nameEl.textContent = s.name || '潮汐旅人';
     $('h-level').textContent = 'Lv.' + num(s.level);
     $('h-exp').textContent = `${cn(s.exp)} / ${cn(need)}`;
     $('h-expbar').style.width = expP.toFixed(1) + '%';
@@ -788,8 +815,8 @@
       return `<div class="row${cur ? ' cur' : ''}">
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
         <div class="main">
-          <span class="name"${owned ? '' : ' style="color:var(--dim)"'}>${esc(r.name)} <span class="state">${owned ? 'Lv' + lv : '未拥有'}</span></span>
-          <span class="meta">${meta}</span>
+          <span class="name${owned ? '' : ' unowned'}">${esc(r.name)} <span class="state${owned ? '' : ' locked'}">${owned ? 'Lv' + lv : '未拥有'}</span></span>
+          <span class="meta${owned ? '' : ' buy-meta'}">${meta}</span>
         </div>
         <div class="acts">${acts}</div>
       </div>`;
@@ -1240,6 +1267,9 @@
       case 'tab': setTab(id); return;
       case 'menu': toggleDrawer(); return;
       case 'collapse': toggleNav(); return;
+      case 'rename': openRename(); return;
+      case 'renameclose': closeRename(); return;
+      case 'renamesave': saveRename(); return;
 
       case 'toggleRun': {
         if (s.run) {
@@ -1367,7 +1397,16 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && view.drawerOpen) toggleDrawer(false);
+    if (e.key === 'Escape') {
+      const modal = $('rename-modal');
+      if (modal && !modal.hidden) closeRename();
+      else if (view.drawerOpen) toggleDrawer(false);
+    }
+    if (e.key === 'Enter' && e.target && e.target.id === 'rename-input') saveRename();
+  });
+
+  $('rename-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'rename-modal') closeRename();
   });
 
   // ---------- 主循环 ----------

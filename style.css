@@ -2328,3 +2328,124 @@ html.nav-collapsed .collapse-btn .ic { transform: scaleX(-1); }
     transition: none !important;
   }
 }
+
+/* ================= V3.2.2 Typography & Color Contrast Refinement ================= */
+/* 字体系统：Inter / Noto Sans SC / 微软雅黑 / 苹方，不加载外部字体文件 */
+:root, :root[data-theme="dark"] {
+  --font-ui: Inter, "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  /* 指定文字色板（深海蓝黑 + 青绿 + 香槟金） */
+  --text-primary: #F1F6FA;
+  --text-secondary: #D4E1E9;
+  --text-muted: #B5C6D1;
+  --text-subtle: #8FA5B3;
+  --accent-teal: #35B8A6;
+  --accent-teal-light: #68D2BE;
+  --accent-gold: #E3BD69;
+  /* 把旧令牌映射到新色板，提高正文亮度与对比度 */
+  --ink: var(--text-primary);
+  --ink-strong: #FFFFFF;
+  --dim: var(--text-secondary);
+  --faint: var(--text-muted);
+  --accent: var(--accent-teal);
+  --accent-2: var(--accent-teal-light);
+  --gold: var(--accent-gold);
+  /* 卡片背景：页面 / 主面板 / 次面板 / 物品卡，低透明蓝灰边框 */
+  --bg: #101B25;
+  --panel: #192B37;
+  --panel-2: #162832;
+  --panel-3: #213642;
+  --line: rgba(130, 170, 180, .16);
+  --line-soft: rgba(130, 170, 180, .10);
+  --line-strong: rgba(130, 170, 180, .28);
+}
+:root[data-theme="light"] {
+  --font-ui: Inter, "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --text-primary: #10242E;
+  --text-secondary: #233B47;
+  --text-muted: #415C69;
+  --text-subtle: #5E7784;
+  --accent-teal: #0E937E;
+  --accent-teal-light: #08745F;
+  --accent-gold: #9A6A12;
+  --ink: var(--text-primary);
+  --dim: var(--text-secondary);
+  --faint: var(--text-muted);
+  --accent: var(--accent-teal);
+  --accent-2: var(--accent-teal-light);
+  --gold: var(--accent-gold);
+  --line: rgba(24, 74, 88, .18);
+  --line-soft: rgba(24, 74, 88, .10);
+  --line-strong: rgba(24, 74, 88, .30);
+}
+
+html, body { font-family: var(--font-ui); }
+body { font-size: 14.5px; line-height: 1.55; }
+
+/* 字号层级：页面标题 / 面板标题 / 物品名 / 数值 / 正文 / 次级 / 辅助 */
+.screen > .panel:first-child > .panel-head h2 { font-size: 24px; font-weight: 650; color: var(--text-primary); }
+.panel-head h2 { font-size: 17px; font-weight: 650; color: var(--text-primary); }
+.panel-head .hint { color: var(--text-muted); font-size: 12.5px; }
+.row .name { color: var(--text-primary); font-size: 14.5px; font-weight: 550; }
+.row .meta { color: var(--text-muted); font-size: 12.5px; }
+.row .meta em { color: var(--text-secondary); }
+.state { color: var(--text-muted); font-size: 12px; }
+.state.on { color: var(--accent-teal); font-weight: 600; }
+.hint, .note { color: var(--text-muted); font-size: 12.5px; }
+.note { color: var(--text-secondary); }
+.catch .n { color: var(--text-primary); }
+.catch .q, .catch .g, .catch .x { color: var(--text-secondary); font-size: 13px; }
+.stat-cell .v, .card .v { color: var(--text-primary); font-size: 22px; font-weight: 650; }
+.stat-cell .k, .card .k { color: var(--text-muted); font-size: 12.5px; }
+
+/* 鱼竿 / 鱼饵 / 装备 / 列表：已装备青绿、未拥有灰蓝、价格香槟金、说明可读 */
+.row .name.unowned { color: var(--text-muted); }
+.state.locked { color: var(--text-subtle); }
+.row.cur .name { color: var(--accent-teal); }
+.row .meta.buy-meta { color: var(--text-secondary); }
+.buy-meta { color: var(--text-secondary) !important; }
+.btn.sm:disabled { opacity: .68; color: var(--text-muted) !important; border-color: var(--line); background: var(--panel-2); }
+.btn:disabled { opacity: .6; color: var(--text-muted); }
+.price, .cost, .gold, .res-gold b { color: var(--accent-gold); }
+
+/* 钓鱼主页：地图名 / 天气 / 经验加成青绿 / 剩余时间金色 / 按钮醒目 */
+.fish-map-name { color: var(--text-primary); font-size: 19px; font-weight: 650; }
+.fish-weather-item .v, .weather-cell .v { color: var(--text-primary); font-size: 15px; }
+.fish-weather-item .v.accent, .weather-cell .v.accent { color: var(--accent-teal); font-weight: 600; }
+.fish-weather-item .v.gold, .weather-cell .v.gold { color: var(--accent-gold); font-weight: 600; }
+.btn.primary { color: #04231E; font-weight: 650; }
+
+/* 顶部 HUD：名称主色、等级青绿、金币金、资源名与数字层次、tabular-nums */
+.player-name b, #h-name { color: var(--text-primary); font-size: 14.5px; font-weight: 650; }
+.player-name em, #h-level { color: var(--accent-teal); font-size: 13px; font-weight: 700; }
+.res-k { color: var(--text-muted); font-size: 12px; }
+.res b { color: var(--text-primary); font-size: 14.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.res-gold b, .res-gold .res-ico { color: var(--accent-gold); }
+.res-relic b, .res-relic .res-ico { color: var(--relic); }
+#h-exp, #h-exp-pct, .clock { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+/* 改名弹窗 */
+.modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(4, 12, 17, .72); backdrop-filter: blur(3px); }
+.modal[hidden] { display: none; }
+.modal-card { width: min(420px, 100%); padding: 20px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.modal-head h2 { margin: 0; color: var(--text-primary); font-size: 18px; font-weight: 650; }
+.modal-label { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: 13px; }
+.modal-input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); color: var(--text-primary); font-family: var(--font-ui); font-size: 15px; }
+.modal-input:focus { outline: none; border-color: var(--accent-teal); box-shadow: 0 0 0 2px rgba(53, 184, 166, .18); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.player-name-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; cursor: pointer; color: inherit; }
+.player-name-btn .edit-ic { width: 12px; height: 12px; color: var(--text-subtle); transition: color .15s; }
+.player-name-btn:hover .edit-ic { color: var(--accent-teal); }
+
+@media (max-width: 900px) {
+  .row .name { font-size: 14px; }
+  .row .meta { font-size: 12px; }
+  .player-name b, #h-name { font-size: 13.5px; }
+  .screen > .panel:first-child > .panel-head h2 { font-size: 21px; }
+}
+@media (max-width: 420px) {
+  .screen > .panel:first-child > .panel-head h2 { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal, .modal-card { transition: none !important; }
+}
