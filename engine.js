@@ -406,6 +406,8 @@
       rods: { novice_rod: { level: 1 } },
       bait: 'bait_basic',
       baits: {},
+      // 全局自动补饵：开启后所有付费鱼饵用完都自动买 qty 个，不再切回基础饵
+      baitAuto: { on: false, qty: 100 },
       fish: {},
       codex: {},
       gear: [],
@@ -459,6 +461,17 @@
     if (raw && typeof raw === 'object') {
       if (Array.isArray(raw.buffs)) out.buffs = raw.buffs.filter((b) => b && SHOP_BUFF_BY_ID.has(b.id) && Number(b.endsAt) > 0);
       if (raw.exchange && typeof raw.exchange === 'object') out.exchange = raw.exchange;
+    }
+    return out;
+  }
+
+  // 旧档兼容：补齐全局自动补饵字段，默认关闭（与原版一致），不改任何已有数值
+  function normalizeBaitAuto(raw) {
+    const out = { on: false, qty: 100 };
+    if (raw && typeof raw === 'object') {
+      out.on = Boolean(raw.on);
+      const q = Math.floor(Number(raw.qty));
+      if (Number.isFinite(q) && q >= 1) out.qty = Math.min(9999, q);
     }
     return out;
   }
@@ -585,6 +598,7 @@
         state.talents = parsed.talents && typeof parsed.talents === 'object' ? parsed.talents : {};
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
+        state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
         state.tally = Object.assign(newTally(), parsed.tally || {});
         state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
         state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
@@ -717,12 +731,16 @@
 
     if (bait && !bait.unlimited) {
       const bag = s.baits[bait.id] || { qty: 0, auto: false, autoQty: 100 };
+      // 全局自动补饵优先；未开启时才看该鱼饵自己的开关
+      const gAuto = s.baitAuto || { on: false, qty: 100 };
+      const refillOn = gAuto.on || bag.auto;
+      const refillQty = Math.max(1, (gAuto.on ? gAuto.qty : bag.autoQty) || 100);
       if (bag.qty > 0) {
         bag.qty -= 1;
         s.baits[bait.id] = bag;
         baitCost = bait.price;
-      } else if (bag.auto) {
-        const qty = Math.max(1, bag.autoQty || 100);
+      } else if (refillOn) {
+        const qty = refillQty;
         const cost = bait.price * qty;
         if (s.gold >= cost) {
           s.gold -= cost;
@@ -1443,8 +1461,7 @@
     return { ok: true, totalCasts };
   }
 
-  function stopRun(reason) {
-    if (!state.run) return { ok: false, msg: '现在没有在钓鱼。' };
+  function stopRun(reason) {    if (!state.run) return { ok: false, msg: '现在没有在钓鱼。' };
     const summary = Object.assign({}, state.run);
     state.run = null;
     save();
@@ -1622,6 +1639,45 @@
     return { ok: true, msg: `${def.name} 自动补货 ${onOff ? '开启' : '关闭'}（每次补 ${bag.autoQty}）。` };
   }
 
+  // 全局自动补饵：一次设置，所有付费鱼饵通用
+  function setBaitAuto(onOff, qty) {
+    const cur = state.baitAuto || { on: false, qty: 100 };
+    cur.on = Boolean(onOff);
+    if (qty) cur.qty = Math.max(1, Math.floor(qty));
+    state.baitAuto = cur;
+    save();
+    const def = baitById.get(state.bait);
+    const name = def ? def.name : '当前鱼饵';
+    if (cur.on) {
+      return { ok: true, msg: `全局自动补饵已开启：任何付费鱼饵用完自动买 ${fmt(cur.qty)} 个（${name} 生效中）。` };
+    }
+    return { ok: true, msg: '全局自动补饵已关闭：鱼饵用完后会切回基础饵。' };
+  }
+
+  // 水边行囊：列出钓鱼途中可以顺手改的东西（换图 / 换饵 / 换竿 / 换装备）
+  function watersidePublic() {
+    const s = state;
+    return {
+      running: Boolean(s.run),
+      biome: s.biome,
+      bait: s.bait,
+      rod: s.rod,
+      biomes: D.biomes.filter((b) => s.unlocked[b.id]).map((b) => ({ id: b.id, name: b.name, cur: s.biome === b.id })),
+      baits: D.baits.map((b) => ({
+        id: b.id,
+        name: b.name,
+        unlimited: Boolean(b.unlimited),
+        qty: b.unlimited ? Infinity : ((s.baits[b.id] && s.baits[b.id].qty) || 0),
+        price: b.price || 0,
+        cur: s.bait === b.id,
+      })),
+      rods: D.rods.filter((r) => s.rods[r.id]).map((r) => ({
+        id: r.id, name: r.name, level: s.rods[r.id].level, cur: s.rod === r.id,
+      })),
+      gear: s.gear.map((g) => ({ id: g.id, name: g.name, slot: g.slot, rarity: g.rarity, level: g.level })),
+    };
+  }
+
   function unlockBiome(id) {
     const b = biomeById.get(id);
     if (!b) return { ok: false, msg: '没有这张地图。' };
@@ -1638,7 +1694,7 @@
     const b = biomeById.get(id);
     if (!b) return { ok: false, msg: '没有这张地图。' };
     if (!state.unlocked[id]) return { ok: false, msg: `${b.name} 尚未解锁。` };
-    if (state.run) return { ok: false, msg: '钓鱼途中不能换图，先「停」。' };
+    // 钓鱼途中也能换图：下一杆起生效，已排队的杆数沿用当前图的收益
     state.biome = id;
     save();
     return { ok: true, msg: `前往 ${b.name}。` };
@@ -1765,6 +1821,7 @@
       state.talents = parsed.talents || {};
       state.fishValue = parsed.fishValue || {};
       state.shop = normalizeShop(parsed.shop);
+      state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
       save();
       return { ok: true, msg: '存档已导入。' };
     } catch (e) {
@@ -1790,8 +1847,8 @@
     maximumFishQuantity, computeRareFishHardPity, gearStatsAtLevel, gearUpgradeCost, qualityStarsFor,
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
     load, save, on, settle, startRun, stopRun, rename, normalizeName,
-    sellFish, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill,
-    unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear,
+    sellFish, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
+    unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear, watersidePublic,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,
     fmt,
     // 任务

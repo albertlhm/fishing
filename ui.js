@@ -84,6 +84,64 @@
     }
   }
 
+  // ---------- 水边行囊（钓鱼途中换图 / 换饵 / 换竿 / 换装备） ----------
+  function openPack() {
+    const modal = $('pack-modal');
+    if (!modal) return;
+    modal.hidden = false;
+    renderPack();
+  }
+  function closePack() {
+    const modal = $('pack-modal');
+    if (modal) modal.hidden = true;
+  }
+  function packGroup(title, hint, items) {
+    if (!items.length) return '';
+    return `<div class="pack-group">
+      <div class="pack-head"><span>${title}</span><small>${hint}</small></div>
+      <div class="pack-items">${items.join('')}</div>
+    </div>`;
+  }
+  function renderPack() {
+    const body = $('pack-body');
+    if (!body) return;
+    const p = A.watersidePublic();
+    const running = p.running;
+
+    const biomes = p.biomes.map((b) => `<button class="pack-item${b.cur ? ' cur' : ''}" data-act="packgo" data-id="${b.id}" ${b.cur ? 'disabled' : ''}>
+      <span class="pi-name">${esc(b.name)}</span>
+      <span class="pi-meta">${b.cur ? '当前水域' : '前往'}</span>
+    </button>`);
+
+    const baits = p.baits.map((b) => {
+      const stock = b.unlimited ? '∞' : '×' + num(b.qty);
+      const can = b.unlimited || b.qty > 0;
+      return `<button class="pack-item${b.cur ? ' cur' : ''}" data-act="packbait" data-id="${b.id}" ${b.cur || !can ? 'disabled' : ''}>
+        <span class="pi-name">${esc(b.name)}</span>
+        <span class="pi-meta">${stock}${b.cur ? ' · 使用中' : can ? '' : ' · 无库存'}</span>
+      </button>`;
+    });
+
+    const rods = p.rods.map((r) => `<button class="pack-item${r.cur ? ' cur' : ''}" data-act="packrod" data-id="${r.id}" ${r.cur ? 'disabled' : ''}>
+      <span class="pi-name">${esc(r.name)}</span>
+      <span class="pi-meta">Lv${r.level}${r.cur ? ' · 使用中' : ''}</span>
+    </button>`);
+
+    const gear = p.gear.length
+      ? p.gear.map((g) => `<button class="pack-item" data-act="packgear" data-id="${g.id}">
+          <span class="pi-name r-${g.rarity}">${esc(g.name)}${g.level ? ' +' + g.level : ''}</span>
+          <span class="pi-meta">${A.SLOT_NAME[g.slot] || ''}位 · 换上</span>
+        </button>`)
+      : ['<span class="pack-empty">还没有装备，去「鱼篓」页开箱。</span>'];
+
+    body.innerHTML =
+      (running ? '' : '<p class="pack-note">现在没有在钓鱼，也可以在这里预先配置。</p>') +
+      packGroup('水域', running ? '下一杆生效' : '出发前选择', biomes) +
+      packGroup('鱼饵', '换饵立即生效', baits) +
+      packGroup('鱼竿', '换竿立即生效', rods) +
+      packGroup('装备', '自动填入空位', gear);
+  }
+
   // ---------- 主题 / 抽屉 ----------
   const THEME_KEY = 'arcane-theme';
   const NAV_KEY = 'arcane-nav-collapsed';
@@ -93,7 +151,8 @@
   function applyTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', t === 'light' ? '#eef5f6' : '#071219');
+    // 与 index.html 首屏脚本保持一致，避免地址栏颜色跳变
+    if (meta) meta.setAttribute('content', t === 'light' ? '#EEF5F6' : '#101B25');
     const btn = $('theme-btn');
     if (btn) {
       btn.innerHTML = ic(t === 'light' ? 'moon' : 'sun');
@@ -298,19 +357,39 @@
       `<span class="ico">${ic(t.ico)}</span><span>${t.label}</span></button>`).join('');
   }
 
-  function setTab(id) {
+  // 顶栏「?」：切到「更多」并把「怎么玩」滚进视野
+  function scrollHelp() {
+    const el = $('help-panel');
+    if (!el) return;
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    // 兜底（老浏览器 / 测试环境）：按 offsetTop 直接滚容器
+    if (screenEl) screenEl.scrollTop = el.offsetTop - 8;
+  }
+
+  function setTab(id, help) {
     view.drawerOpen = false;
     applyDrawer();
-    if (view.tab === id) return;
+    if (view.tab === id) {
+      // 已经在当前页：不重建（避免丢掉滚动位置），但仍刷新一次数据
+      if (id === 'fish') updateFishBar();
+      else render();
+      if (help) scrollHelp();
+      return;
+    }
     view.tab = id;
     fishDom = null;
     sideDom = null;
     tabsSig = '';
+    dockSig = '';
     document.body.dataset.tab = id;
     renderTabs();
     renderDock();
     render();
     screenEl.scrollTop = 0;
+    if (help) scrollHelp();
   }
 
   // ---------- 渲染入口 ----------
@@ -411,7 +490,21 @@
     const refill = results.find((r) => r.baitAutoRefill);
     if (refill) {
       const b = A.baitById.get(refill.baitAutoRefill.baitId);
-      pushFeed({ type: 'sys', text: `※ 自动补货 ${b.name} ×${num(refill.baitAutoRefill.qty)}（${num(b.price * refill.baitAutoRefill.qty)} 金）` });
+      const gAuto = A.state.baitAuto || { on: false };
+      const why = gAuto.on ? '全局补饵' : '自动补货';
+      pushFeed({ type: 'sys', text: `※ ${why} ${b.name} ×${num(refill.baitAutoRefill.qty)}（${num(b.price * refill.baitAutoRefill.qty)} 金）` });
+    }
+    // 全局补饵开启但金币不够：明确告知为什么掉回基础饵
+    if (fell && !refill) {
+      const gAuto = A.state.baitAuto || { on: false, qty: 100 };
+      const from = A.baitById.get(fell.baitFallback.from);
+      if (gAuto.on && from && !from.unlimited && A.state.gold < from.price * gAuto.qty) {
+        pushFeed({
+          type: 'sys',
+          text: `※ 金币不足 ${cn(from.price * gAuto.qty)}，无法补 ${num(gAuto.qty)} 个 ${from.name}`,
+          cls: 'bad',
+        });
+      }
     }
     updateHud();
     updateSideStats();
@@ -436,6 +529,7 @@
           <div class="fish-map">
             <span class="fish-map-name" id="w-map">${esc(biome.name)}</span>
             <button class="btn sm ghost" data-act="tab" data-id="map">切换</button>
+            <button class="btn sm ghost" data-act="pack" title="钓鱼途中也能换图、换饵、换竿、换装备">行囊</button>
           </div>
           <div class="fish-weather">
             <div class="fish-weather-item"><span class="k">天气</span><b id="w-name">${esc(weather.name)}</b></div>
@@ -443,6 +537,7 @@
             <div class="fish-weather-item"><span class="k">剩余</span><b class="gold" id="w-left">${dur(endsAt - Date.now())}</b></div>
           </div>
         </div>
+        <p class="fish-intro" id="fish-intro">在 <b>${esc(biome.name)}</b> 垂钓：每 6 秒自动抛一杆，钓到的鱼进鱼篓，卖出换金币，再解锁更深的水域与更好的竿饵。</p>
         <div class="fish-run">
           <button class="btn primary" id="runbtn" data-act="toggleRun">开始钓鱼</button>
           <div class="runmeta" id="runmeta"></div>
@@ -472,7 +567,7 @@
       </section>
       <details class="panel history" open>
         <summary><span>钓获记录</span><small>最近 140 条</small></summary>
-        <div class="feed" id="feed"></div>
+        <div class="feed" id="feed" role="log" aria-live="polite" aria-relevant="additions" aria-label="钓获记录"></div>
       </details>`;
 
     fishDom = {
@@ -547,9 +642,10 @@
         ` · 鱼 ${num(s.run.fish)} 条` +
         ` · <span class="countdown">${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
       fishDom.bar.style.width = pct(done, s.run.totalCasts) + '%';
+      // 「在线垂钓中」已由顶栏状态承担，这里只留离线说明与快捷入口，避免重复
       fishDom.status.innerHTML =
-        '<span class="status-pill live"><span class="pulse"></span>在线垂钓中</span>' +
-        '<span class="status-pill">离线仍按 6 秒/杆结算</span>';
+        '<span class="status-pill">关掉页面也按 6 秒/杆继续结算</span>' +
+        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
     } else {
       const total = Math.max(100, eff.endurance * 2);
       fishDom.btn.textContent = '开始钓鱼';
@@ -559,7 +655,9 @@
       fishDom.meta.innerHTML =
         `一轮 <b>${num(total)}</b> 杆 · 耐力 ${num(eff.endurance)}×2 · 每 6 秒/杆 · 离线自动结算`;
       fishDom.bar.style.width = '0%';
-      fishDom.status.innerHTML = '<span class="status-pill">离线待机</span>';
+      fishDom.status.innerHTML =
+        '<span class="status-pill">还没开始这一轮</span>' +
+        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
     }
     updateSideStats();
   }
@@ -673,25 +771,32 @@
   }
   function renderMap() {
     const s = A.state;
+    const running = Boolean(s.run);
     const rows = D.biomes.map((b, i) => {
       const unlocked = s.unlocked[b.id];
       const cur = s.biome === b.id;
-      const canUnlock = s.level >= b.lv && s.gold >= b.cost;
+      const lvOk = s.level >= b.lv;
+      const goldOk = s.gold >= b.cost;
+      const canUnlock = lvOk && goldOk;
       const meta = unlocked
         ? `单杆 ${b.goldMin}–${b.goldMax} 金 · 倍率 ×${b.mult} · 图鉴 ${codexCount(b.id)}/${(A.fishByBiome.get(b.id) || []).length}`
         : `需 Lv${b.lv} · 解锁费 ${cn(b.cost)} 金`;
       const acts = cur
         ? '<span class="state on">当前</span>'
         : unlocked
-          ? `<button class="btn sm" data-act="go" data-id="${b.id}">前往</button>`
-          : `<button class="btn sm${canUnlock ? ' on' : ''}" data-act="unlock" data-id="${b.id}" ${canUnlock ? '' : 'disabled'}>解锁</button>`;
+          ? `<button class="btn sm" data-act="go" data-id="${b.id}">${running ? '换到此处' : '前往'}</button>`
+          // 未达标：用虚线边框 + 明确的 title 说明差什么，避免看起来像「坏掉的标签」
+          : canUnlock
+            ? `<button class="btn sm on" data-act="unlock" data-id="${b.id}">解锁</button>`
+            : `<button class="btn sm locked" data-act="unlock" data-id="${b.id}" data-locked="1" disabled title="还差${!lvOk ? ` ${b.lv - s.level} 级` : ''}${!goldOk ? ` ${cn(Math.max(0, b.cost - s.gold))} 金币` : ''}">未达标</button>`;
       return `<div class="row${cur ? ' cur' : ''}">
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
         <div class="main"><span class="name"${unlocked ? '' : ' style="color:var(--dim)"'}>${esc(b.name)}</span><span class="meta">${meta}</span></div>
         <div class="acts">${acts}</div>
       </div>`;
     }).join('');
-    return `<div class="panel"><div class="panel-head"><h2>水域</h2><span class="hint">等级与金币双门槛解锁</span></div>
+    const hint = running ? '钓鱼中也能换图 · 下一杆生效' : '等级与金币双门槛解锁';
+    return `<div class="panel"><div class="panel-head"><h2>水域</h2><span class="hint">${hint}</span></div>
       <div class="rows">${rows}</div></div>`;
   }
 
@@ -829,6 +934,19 @@
   // ---------- 鱼饵 ----------
   function renderBait() {
     const s = A.state;
+    const gAuto = s.baitAuto || { on: false, qty: 100 };
+    const gQty = num(gAuto.qty || 100);
+    // 全局开关条：一次设置，所有付费鱼饵通用
+    const autoBar = `<div class="bait-auto${gAuto.on ? ' on' : ''}">
+      <div class="ba-text">
+        <span class="ba-title">全局自动补饵 <span class="state${gAuto.on ? ' on' : ''}">${gAuto.on ? '已开启' : '已关闭'}</span></span>
+        <span class="ba-desc">${gAuto.on
+          ? `任何付费鱼饵用完，自动买 ${gQty} 个继续用，不会切回基础饵。`
+          : '关闭时鱼饵用完会切回基础饵。开启后所有付费鱼饵一次生效。'}</span>
+      </div>
+      <button class="btn sm${gAuto.on ? ' on' : ''}" data-act="baitauto" data-n="${gAuto.on ? 0 : 1}">
+        ${gAuto.on ? '关闭' : '开启'}全局补饵</button>
+    </div>`;
     const rows = D.baits.map((b, i) => {
       const bag = s.baits[b.id];
       const cur = s.bait === b.id;
@@ -845,18 +963,25 @@
         acts = `<button class="btn sm" data-act="buybait" data-id="${b.id}" data-n="10">买10</button>
           <button class="btn sm" data-act="buybait" data-id="${b.id}" data-n="100">买100</button>` +
           (cur ? '<span class="state on">使用中</span>' : `<button class="btn sm" data-act="usebait" data-id="${b.id}" ${(bag && bag.qty) > 0 ? '' : 'disabled'}>换上</button>`) +
-          `<button class="btn sm${bag && bag.auto ? ' on' : ''}" data-act="autobait" data-id="${b.id}">自动${bag && bag.auto ? '开' : '关'}</button>`;
+          (gAuto.on
+            ? `<span class="state on">全局补 ${gQty}</span>`
+            : `<button class="btn sm${bag && bag.auto ? ' on' : ''}" data-act="autobait" data-id="${b.id}">自动${bag && bag.auto ? '开' : '关'}</button>`);
       }
+      const stockNote = gAuto.on && !b.unlimited
+        ? ` · 用完自动补 ${gQty}`
+        : (bag && bag.auto ? ' · 自动补 ' + bag.autoQty : '');
       return `<div class="row${cur ? ' cur' : ''}">
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
         <div class="main">
-          <span class="name">${esc(b.name)} <span class="state">库存 ${stock}${bag && bag.auto ? ' · 自动补 ' + bag.autoQty : ''}</span></span>
+          <span class="name">${esc(b.name)} <span class="state">库存 ${stock}${stockNote}</span></span>
           <span class="meta">${meta}</span>
         </div>
         <div class="acts">${acts}</div>
       </div>`;
     }).join('');
-    return `<div class="panel"><div class="panel-head"><h2>鱼饵</h2><span class="hint">用尽会自动切回基础饵</span></div>
+    return `<div class="panel"><div class="panel-head"><h2>鱼饵</h2>
+        <span class="hint">${gAuto.on ? '全局补饵生效中' : '用尽会自动切回基础饵'}</span></div>
+      ${autoBar}
       <div class="rows">${rows}</div></div>`;
   }
 
@@ -1187,6 +1312,24 @@
       ['最佳鱼获', s.history.best ? `${esc(s.history.best.name)}（${RN(s.history.best.rarity)}）` : '—'],
     ].map(([k, v]) => `<div class="card"><span class="k">${k}</span><span class="v" style="font-size:13px">${v}</span></div>`).join('');
     return `
+      <div class="panel help-panel" id="help-panel">
+        <div class="panel-head"><h2>怎么玩</h2><span class="hint">新手先看这里</span></div>
+        <p class="help-lead">这是一款纯文字钓鱼养成游戏：点「开始钓鱼」自动抛竿，钓到的鱼进鱼篓，卖出换金币，再用金币解锁更深的水域、更好的鱼竿与鱼饵。</p>
+        <div class="help-list">
+          <span class="h">钓鱼</span>
+          <span class="i"><b>开始钓鱼</b>：每 6 秒自动抛一杆，一轮杆数 = max(100, 耐力×2)</span>
+          <span class="i"><b>收杆结算</b>：随时结束本轮；关掉页面会按同样速度离线结算</span>
+          <span class="i"><b>水边行囊</b>：钓鱼途中点「行囊」，可随时换图、换饵、换竿、换装备，本轮进度不清零</span>
+          <span class="h">养成</span>
+          <span class="i"><b>地图</b>：等级 + 金币双门槛解锁，越深处单杆金币越多</span>
+          <span class="i"><b>鱼竿 / 鱼饵 / 装备</b>：鱼竿按级加属性；鱼饵决定稀有度区间与能否出遗物、装备、宝箱</span>
+          <span class="i"><b>属性</b>：力量提升单杆鱼获上限，智力提升经验与金币，运气提升稀有度，耐力决定一轮杆数</span>
+          <span class="i"><b>图鉴</b>：收集与专精，专精每档永久提升该图金币与经验</span>
+          <span class="h">说明</span>
+          <span class="i">数值移植自原版 <a href="https://github.com/" target="_blank" rel="noopener noreferrer">《奥术摸鱼大师 / Arcane Reelax》</a>；市场、赛事、公会、世界首领等多人系统依赖服务器，静态版不含。</span>
+          <span class="i">本项目未接入账号、Firebase、API 或云端同步；存档保存在本机浏览器，换设备请用下方导出 / 导入。</span>
+        </div>
+      </div>
       <div class="panel">
         <div class="panel-head"><h2>签到</h2><span class="hint">${checked ? `今天已签，明天第 ${nextCycle} 天` : '今天还没签'}</span></div>
         <div class="days">${days}</div>
@@ -1202,22 +1345,6 @@
             <button class="btn danger${view.confirmReset ? ' confirm' : ''}" data-act="reset">${view.confirmReset ? '确认清空？再点一次' : '重置存档'}</button>
           </div>
           <textarea id="savebox" placeholder="导出的存档串会出现在这里；也可以粘贴存档串后点「从下方文本导入」"></textarea>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>玩法</h2></div>
-        <div class="help-list">
-          <span class="h">钓鱼</span>
-          <span class="i"><b>开始钓鱼</b>：每 6 秒自动抛一杆，一轮杆数 = max(100, 耐力×2)</span>
-          <span class="i"><b>收杆结算</b>：随时结束本轮；关掉页面会按同样速度离线结算</span>
-          <span class="h">养成</span>
-          <span class="i"><b>地图</b>：等级 + 金币双门槛解锁，越深处单杆金币越多</span>
-          <span class="i"><b>鱼竿 / 鱼饵 / 装备</b>：鱼竿按级加属性；鱼饵决定稀有度区间与能否出遗物、装备、宝箱</span>
-          <span class="i"><b>属性</b>：力量提升单杆鱼获上限，智力提升经验与金币，运气提升稀有度，耐力决定一轮杆数</span>
-          <span class="i"><b>图鉴</b>：收集与专精，专精每档永久提升该图金币与经验</span>
-          <span class="h">说明</span>
-          <span class="i">数值移植自原版《奥术摸鱼大师》；市场、赛事、公会、世界首领等多人系统依赖服务器，静态版不含。</span>
-          <span class="i">本项目未接入账号、Firebase、API 或云端同步；存档保存在本机浏览器，换设备请用导出 / 导入。</span>
         </div>
       </div>`;
   }
@@ -1264,10 +1391,36 @@
     const s = A.state;
 
     switch (act) {
-      case 'tab': setTab(id); return;
+      case 'tab': setTab(id, el.dataset.help === '1'); return;
       case 'menu': toggleDrawer(); return;
       case 'collapse': toggleNav(); return;
       case 'rename': openRename(); return;
+      case 'pack': openPack(); return;
+      case 'packclose': closePack(); return;
+      case 'packgo': {
+        const r = A.gotoBiome(id);
+        toast(r.msg, r.ok);
+        if (r.ok) { renderPack(); updateHud(); updateFishBar(); }
+        return;
+      }
+      case 'packbait': {
+        const r = A.selectBait(id);
+        toast(r.msg, r.ok);
+        if (r.ok) { renderPack(); updateHud(); updateFishBar(); }
+        return;
+      }
+      case 'packrod': {
+        const r = A.equipRod(id);
+        toast(r.msg, r.ok);
+        if (r.ok) { renderPack(); updateHud(); updateFishBar(); }
+        return;
+      }
+      case 'packgear': {
+        const r = A.equipGear(id);
+        toast(r.msg, r.ok);
+        if (r.ok) { renderPack(); updateHud(); updateFishBar(); }
+        return;
+      }
       case 'renameclose': closeRename(); return;
       case 'renamesave': saveRename(); return;
 
@@ -1305,6 +1458,15 @@
         const r = A.setAutoRefill(on, 100);
         if (r.ok) toast(`${A.baitById.get(id).name} 自动补货已${on ? '开启' : '关闭'}（每次 100）`, true);
         else toast(r.msg, false);
+        updateHud();
+        render();
+        return;
+      }
+
+      case 'baitauto': {
+        const on = n === 1;
+        const r = A.setBaitAuto(on, 100);
+        toast(r.msg, r.ok);
         updateHud();
         render();
         return;
@@ -1399,7 +1561,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       const modal = $('rename-modal');
+      const pack = $('pack-modal');
       if (modal && !modal.hidden) closeRename();
+      else if (pack && !pack.hidden) closePack();
       else if (view.drawerOpen) toggleDrawer(false);
     }
     if (e.key === 'Enter' && e.target && e.target.id === 'rename-input') saveRename();
@@ -1407,6 +1571,9 @@
 
   $('rename-modal').addEventListener('click', (e) => {
     if (e.target.id === 'rename-modal') closeRename();
+  });
+  $('pack-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'pack-modal') closePack();
   });
 
   // ---------- 主循环 ----------

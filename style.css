@@ -69,8 +69,8 @@
   --ink-strong: #0a2229;
   --dim: #54727c;
   --faint: #7d969e;
-  --accent: #0e937e;
-  --accent-2: #0b735f;
+  --accent: #0b7d6a;
+  --accent-2: #08745f;
   --accent-ink: #ffffff;
   --accent-soft: rgba(14, 147, 126, 0.10);
   --accent-line: rgba(14, 147, 126, 0.38);
@@ -2364,8 +2364,10 @@ html.nav-collapsed .collapse-btn .ic { transform: scaleX(-1); }
   --text-secondary: #233B47;
   --text-muted: #415C69;
   --text-subtle: #5E7784;
-  --accent-teal: #0E937E;
-  --accent-teal-light: #08745F;
+  /* 浅色主题：小字号强调文字改用更深的 #08745F（对 #EEF5F6 约 4.6:1），
+     原来的 #0E937E 只有约 3.4:1，不满足 WCAG AA 正文要求 */
+  --accent-teal: #08745F;
+  --accent-teal-light: #0E937E;
   --accent-gold: #9A6A12;
   --ink: var(--text-primary);
   --dim: var(--text-secondary);
@@ -2448,4 +2450,243 @@ body { font-size: 14.5px; line-height: 1.55; }
 }
 @media (prefers-reduced-motion: reduce) {
   .modal, .modal-card { transition: none !important; }
+}
+
+/* ===================================================================
+   V3.2.3 · 全局自动补饵开关条
+   =================================================================== */
+.bait-auto {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+  transition: border-color .15s, background .15s;
+}
+.bait-auto.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.bait-auto .ba-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bait-auto .ba-title {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--text-primary); font-size: 13.5px; font-weight: 600;
+}
+.bait-auto .ba-desc {
+  color: var(--text-muted); font-size: 12px; line-height: 1.45;
+}
+.bait-auto .btn { flex: none; white-space: nowrap; }
+.bait-auto .btn.on { border-color: var(--accent-line); color: var(--accent-teal); }
+
+@media (max-width: 560px) {
+  .bait-auto { flex-wrap: wrap; gap: 8px; padding: 10px; }
+  .bait-auto .ba-text { flex-basis: 100%; }
+  .bait-auto .btn { width: 100%; justify-content: center; }
+  .bait-auto .ba-desc { font-size: 11.5px; }
+}
+
+/* ===================================================================
+   V3.2.4 · 水边行囊（钓鱼途中换图 / 换饵 / 换竿 / 换装备）
+   =================================================================== */
+.status-pill.act {
+  cursor: pointer;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-teal);
+  font-weight: 600;
+  transition: background .15s, border-color .15s;
+}
+.status-pill.act:hover { background: var(--panel-3); border-color: var(--accent-teal); }
+
+.modal-card.wide { width: min(680px, 100%); max-height: min(86vh, 780px); display: flex; flex-direction: column; }
+.modal-card.wide .modal-head { flex: none; }
+.modal-card.wide .modal-sub { flex: none; }
+.modal-card.wide .modal-actions { flex: none; margin-top: 14px; }
+.modal-sub { margin: -8px 0 12px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.pack-body { flex: 1 1 auto; min-height: 120px; max-height: calc(86vh - 220px); overflow-y: auto; padding-right: 4px; margin: 0 -4px 0 0; }
+.pack-body::-webkit-scrollbar { width: 6px; }
+.pack-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 6px; }
+.pack-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); color: var(--text-secondary); font-size: 12.5px; }
+.pack-group { margin-bottom: 12px; }
+.pack-group:last-child { margin-bottom: 0; }
+.pack-head {
+  display: flex; align-items: baseline; gap: 8px;
+  margin-bottom: 6px; color: var(--text-primary); font-size: 13px; font-weight: 650;
+}
+.pack-head small { color: var(--text-muted); font-size: 11.5px; font-weight: 400; }
+.pack-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
+.pack-item {
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2); color: inherit; font-family: var(--font-ui);
+  text-align: left; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.pack-item:hover:not(:disabled) { border-color: var(--accent-line); background: var(--panel-3); }
+.pack-item:disabled { cursor: default; opacity: .72; }
+.pack-item.cur { border-color: var(--accent-line); background: var(--accent-soft); }
+.pack-item .pi-name { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.pack-item .pi-meta { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.pack-item.cur .pi-meta { color: var(--accent-teal); }
+.pack-empty { grid-column: 1 / -1; color: var(--text-muted); font-size: 12.5px; }
+
+@media (max-width: 560px) {
+  .modal-card.wide { max-height: 88vh; padding: 16px; }
+  .pack-items { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 6px; }
+  .pack-item { padding: 8px 9px; }
+  .pack-item .pi-name { font-size: 12.5px; }
+  .modal-sub { font-size: 12px; }
+}
+
+/* ===================================================================
+   V3.2.5 · 可用性 / 无障碍收尾
+   - 关掉 JS 的降级提示
+   - 首屏一句话说明、怎么玩面板、页脚署名
+   - 触控目标 ≥ 44px（仅触屏设备，鼠标端保持紧凑）
+   - 地图未解锁的禁用态、手机端信息优先级
+   =================================================================== */
+
+/* ---------- 1. noscript 降级提示（不依赖 JS 也能看） ---------- */
+.noscript {
+  max-width: 560px;
+  margin: 12vh auto;
+  padding: 28px 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel-2);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  line-height: 1.7;
+}
+.noscript h1 { margin: 0 0 10px; font-size: 20px; }
+.noscript p { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; }
+.noscript .noscript-en { color: var(--text-muted); font-size: 12.5px; }
+/* JS 未执行时隐藏空壳界面，只留提示；js-ready 由 index.html 末尾的脚本加上 */
+body:not(.js-ready) .app { display: none; }
+
+/* ---------- 2. 首屏一句话说明 ---------- */
+.fish-intro {
+  margin: 0 0 10px;
+  padding: 0 2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.fish-intro b { color: var(--accent-teal); font-weight: 650; }
+
+/* ---------- 3. 怎么玩面板（「更多」页顶部） ---------- */
+.help-panel { border-color: var(--accent-line); }
+.help-lead {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.help-panel .help-list a {
+  color: var(--accent-teal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.help-panel .help-list a:hover { color: var(--accent-gold); }
+
+/* ---------- 4. 页脚署名与外链 ---------- */
+.site-foot {
+  padding: 12px 16px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  text-align: center;
+}
+/* 桌面：页脚压在第三列底部，不参与 grid 行高分配（否则会把滚动区挤扁） */
+@media (min-width: 901px) {
+  .site-foot { grid-column: 3; grid-row: 2; align-self: end; padding: 10px 12px 14px; font-size: 11px; }
+  body:not([data-tab="fish"]) .site-foot { grid-column: 2 / 4; }
+}
+.site-foot p { margin: 0 0 4px; }
+.site-foot a {
+  color: var(--accent-teal);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color .15s, color .15s;
+}
+.site-foot a:hover { border-bottom-color: currentColor; }
+.site-foot span[aria-hidden] { margin: 0 6px; color: var(--line-strong); }
+
+/* ---------- 5. 地图未解锁的「解锁」按钮：明确禁用态 ---------- */
+.btn.locked,
+.btn[data-locked="1"] {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 1;               /* 不用低透明度表达禁用，避免像「坏掉的标签」 */
+}
+.btn.locked:hover,
+.btn[data-locked="1"]:hover { border-color: var(--line-strong); background: transparent; color: var(--text-muted); }
+.btn.locked .ic,
+.btn[data-locked="1"] .ic { opacity: .75; }
+
+/* ---------- 6. 触屏设备：可点区域 ≥ 44px ---------- */
+@media (hover: none), (pointer: coarse) {
+  .iconbtn { width: 44px; height: 44px; font-size: 16px; border-radius: 11px; }
+  .btn.sm { min-height: 44px; padding: 0 14px; font-size: 13px; }
+  .tab { min-height: 46px; }
+  .dock-item { min-height: 52px; }
+  .status-pill.act { min-height: 34px; padding: 0 12px; }
+  .pack-item { min-height: 52px; }
+}
+
+/* 手机端不论指针类型，顶栏图标与「竿/饵/属性」都要够大 */
+@media (max-width: 900px) {
+  .topbar-tools .iconbtn { width: 40px; height: 40px; }
+  .fish-actions .btn.sm { min-height: 40px; padding: 0 14px; }
+  .fish-map .btn.sm { min-height: 36px; }
+}
+
+/* ---------- 7. 手机端「钓鱼」页信息优先级 ---------- */
+@media (max-width: 900px) {
+  /* 日志上移到属性条之前：首屏先看到「钓到了什么」，再看到属性数字 */
+  body[data-tab="fish"] #screen { display: flex; flex-direction: column; }
+  body[data-tab="fish"] #screen > .fishing-main { order: 1; }
+  body[data-tab="fish"] #screen > .history { order: 2; }
+
+  /* 主卡片内部：说明 → 开始 → 进度 → 状态 → 竿饵与属性 */
+  .fishing-main { display: flex; flex-direction: column; }
+  .fishing-main > .fish-top { order: 1; }
+  .fishing-main > .fish-intro { order: 2; }
+  .fishing-main > .fish-run { order: 3; }
+  .fishing-main > .bar { order: 4; }
+  .fishing-main > .status-strip { order: 5; }
+  .fishing-main > .fish-meta { order: 6; }
+
+  /* 力/智/运/耐 压成一行紧凑条，不再占四格大框 */
+  .fish-attrs-line {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .fish-attrs-line span {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 3px;
+    padding: 3px 2px;
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+  .fish-attrs-line b { display: inline; margin: 0; font-size: 12px; }
+
+  /* 右侧面板在手机上只留「累计统计」，去掉与日志首行重复的「最新鱼获」 */
+  body[data-tab="fish"] .sidepanel .latest-card { display: none; }
+  body[data-tab="fish"] .sidepanel .side-summary { margin-top: 0; }
+}
+
+@media (max-width: 420px) {
+  .fish-intro { font-size: 12px; }
+  .site-foot { font-size: 11px; padding: 12px 10px 18px; }
+  .help-lead { font-size: 12px; padding: 9px 10px; }
 }
