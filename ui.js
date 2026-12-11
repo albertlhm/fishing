@@ -43,6 +43,7 @@
   const view = {
     tab: 'fish', codexBiome: null, confirmReset: false,
     questPeriod: 'daily', achCat: 'all', achOnlyClaimable: false,
+    shopQty: { relic: 1, fragment: 1, frag: 1 },
     drawerOpen: false,
   };
   const feedBuffer = [];       // {type:'catch',r} | {type:'sys',text,cls}
@@ -70,7 +71,7 @@
     if (meta) meta.setAttribute('content', t === 'light' ? '#eef5f6' : '#071219');
     const btn = $('theme-btn');
     if (btn) {
-      btn.textContent = t === 'light' ? '☾' : '☀';
+      btn.innerHTML = ic(t === 'light' ? 'moon' : 'sun');
       btn.setAttribute('aria-label', t === 'light' ? '切换到深色主题' : '切换到浅色主题');
     }
   }
@@ -85,7 +86,7 @@
     const scrim = $('scrim');
     if (scrim) scrim.hidden = !view.drawerOpen;
     const btn = $('menu-btn');
-    if (btn) btn.textContent = view.drawerOpen ? '✕' : '☰';
+    if (btn) btn.innerHTML = ic(view.drawerOpen ? 'close' : 'menu');
   }
   function toggleDrawer(force) {
     view.drawerOpen = typeof force === 'boolean' ? force : !view.drawerOpen;
@@ -156,32 +157,62 @@
     updateFab();
   }
 
+  // ---------- 轻量 SVG 线性图标系统 ----------
+  // 统一 24 视窗、1.8 线宽、currentColor，不引入任何外部依赖。
+  const ICONS = {
+    fish: '<path d="M2.5 12c3.2-5 7.7-7 11.5-7 3 0 5 2 6 4l2 3-2 3c-1 2-3 4-6 4-3.8 0-8.3-2-11.5-7Z"/><circle cx="16.2" cy="10.4" r="1.05"/><path d="M6.2 8.6 4.2 6M6.2 15.4 4.2 18"/>',
+    map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/>',
+    clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3.4A1.4 1.4 0 0 1 10.4 2h3.2A1.4 1.4 0 0 1 15 3.4V4"/><path d="M8.5 10h7M8.5 14h7M8.5 18h4.5"/>',
+    backpack: '<path d="M6.5 9a5.5 5.5 0 0 1 11 0v10a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V9Z"/><path d="M9.5 9V7a2.5 2.5 0 0 1 5 0v2"/><path d="M6.5 14h11"/><rect x="10" y="16" width="4" height="5" rx="1"/>',
+    shield: '<path d="M12 2.5 4.5 5.5v5.8c0 4.6 3.1 8 7.5 10.2 4.4-2.2 7.5-5.6 7.5-10.2V5.5L12 2.5Z"/><path d="m9 12 2 2 4-4"/>',
+    rod: '<path d="M3.5 20.5 17 6"/><path d="M14 4h6v6"/><path d="M17 7c-.6 4.2-3.6 7.2-7.4 8.2"/><circle cx="9.4" cy="15.4" r="1"/>',
+    bait: '<path d="m12 2.5 8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2L12 2.5Z"/><path d="m3.5 7.2 8.5 4.7 8.5-4.7M12 11.9v9.6"/>',
+    chart: '<path d="M3 20.5h18"/><rect x="5" y="12" width="3" height="6.5" rx="1"/><rect x="10.5" y="7" width="3" height="11.5" rx="1"/><rect x="16" y="10" width="3" height="8.5" rx="1"/><path d="m5 11.5 5.5-4.5 5.5 2.5 5-5.5"/>',
+    book: '<path d="M12 6.5c-2-1.6-4.6-2.1-8-2.1v13.2c3.4 0 6 .5 8 2.1 2-1.6 4.6-2.1 8-2.1V4.4c-3.4 0-6 .5-8 2.1Z"/><path d="M12 6.5v13.2"/>',
+    trophy: '<path d="M8 3.5h8v5a4 4 0 0 1-8 0v-5Z"/><path d="M8 5.5H5.2v1.8A3 3 0 0 0 8 10M16 5.5h2.8v1.8A3 3 0 0 1 16 10"/><path d="M12 12.5v4M9 20.5h6M10 16.5h4"/>',
+    gem: '<path d="M6 3h12l3 6-9 12L3 9l3-6Z"/><path d="M3 9h18M9 3 6 9l6 12 6-12-3-6"/>',
+    store: '<path d="M4 9h16l-1.2-5H5.2L4 9Z"/><path d="M4 9v10.5h16V9"/><path d="M9.5 19.5v-6h5v6"/>',
+    more: '<circle cx="5" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.35" fill="currentColor" stroke="none"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19 13.6a1.5 1.5 0 0 0 .3 1.7l.1.1-2 2-.1-.1a1.5 1.5 0 0 0-1.7-.3 1.5 1.5 0 0 0-.9 1.4V21h-2.8v-.1A1.5 1.5 0 0 0 10.9 19.5a1.5 1.5 0 0 0-1.7.3l-.1.1-2-2 .1-.1a1.5 1.5 0 0 0 .3-1.7 1.5 1.5 0 0 0-1.4-.9H6v-2.8h.1A1.5 1.5 0 0 0 7.5 10.9a1.5 1.5 0 0 0-.3-1.7l-.1-.1 2-2 .1.1a1.5 1.5 0 0 0 1.7.3 1.5 1.5 0 0 0 .9-1.4V6h2.8v.1a1.5 1.5 0 0 0 .9 1.4 1.5 1.5 0 0 0 1.7-.3l.1-.1 2 2-.1.1a1.5 1.5 0 0 0-.3 1.7 1.5 1.5 0 0 0 1.4.9H21v2.8h-.1a1.5 1.5 0 0 0-1.4.9Z"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15.5 9-3 3 3 3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  };
+  function ic(name) {
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ICONS[name] || ICONS.more) + '</svg>';
+  }
+
   // ---------- 导航 ----------
   const NAV = [
-    { group: '垂钓', items: [
-      { id: 'fish', label: '钓鱼', ico: '⌁' },
-      { id: 'map', label: '地图', ico: '◇' },
-      { id: 'quest', label: '任务', ico: '☑' },
-      { id: 'bag', label: '鱼篓', ico: '▣' },
-      { id: 'gear', label: '装备', ico: '⚙' },
+    { group: '钓鱼世界', items: [
+      { id: 'fish', label: '钓鱼', ico: 'fish' },
+      { id: 'map', label: '地图', ico: 'map' },
+      { id: 'quest', label: '任务', ico: 'clipboard' },
+      { id: 'bag', label: '鱼篓', ico: 'backpack' },
+      { id: 'gear', label: '装备', ico: 'shield' },
     ] },
-    { group: '养成', items: [
-      { id: 'rod', label: '鱼竿', ico: '⌇' },
-      { id: 'bait', label: '鱼饵', ico: '✦' },
-      { id: 'stats', label: '属性', ico: '▥' },
-      { id: 'codex', label: '图鉴', ico: '▤' },
-      { id: 'ach', label: '成就', ico: '✧' },
+    { group: '养成系统', items: [
+      { id: 'rod', label: '鱼竿', ico: 'rod' },
+      { id: 'bait', label: '鱼饵', ico: 'bait' },
+      { id: 'shop', label: '遗物商店', ico: 'store' },
+      { id: 'stats', label: '属性', ico: 'chart' },
+      { id: 'codex', label: '图鉴', ico: 'book' },
+      { id: 'ach', label: '成就', ico: 'trophy' },
     ] },
     { group: '其他', items: [
-      { id: 'more', label: '更多', ico: '⋯' },
+      { id: 'more', label: '更多', ico: 'more' },
     ] },
   ];
   const DOCK = [
-    { id: 'fish', label: '钓鱼', ico: '⌁' },
-    { id: 'map', label: '地图', ico: '◇' },
-    { id: 'quest', label: '任务', ico: '☑' },
-    { id: 'bag', label: '鱼篓', ico: '▣' },
-    { id: 'gear', label: '装备', ico: '⚙' },
+    { id: 'fish', label: '钓鱼', ico: 'fish' },
+    { id: 'map', label: '地图', ico: 'map' },
+    { id: 'quest', label: '任务', ico: 'clipboard' },
+    { id: 'bag', label: '鱼篓', ico: 'backpack' },
+    { id: 'gear', label: '装备', ico: 'shield' },
   ];
   const TABS = NAV.reduce((out, g) => out.concat(g.items), []);
 
@@ -221,12 +252,12 @@
           ? '<span class="dot"></span>'
           : badge ? `<span class="badge">${badge}</span>` : '';
         return `<button class="tab${view.tab === t.id ? ' on' : ''}" data-act="tab" data-id="${t.id}" title="${t.label}">` +
-          `<span class="ico">${t.ico}</span><span class="label">${t.label}</span>${extra}</button>`;
+          `<span class="ico">${ic(t.ico)}</span><span class="label">${t.label}</span>${extra}</button>`;
       }).join('');
       return `<div class="nav-group">${g.group}</div>${items}`;
     }).join('');
     tabsEl.innerHTML =
-      `<div class="nav-head"><span>导航菜单</span><button class="collapse-btn" data-act="collapse" title="折叠 / 展开侧栏">⇤</button></div>` +
+      `<div class="nav-head"><span>导航菜单</span><button class="collapse-btn" data-act="collapse" title="折叠 / 展开侧栏">${ic('panel')}</button></div>` +
       groups;
   }
 
@@ -237,7 +268,7 @@
     dockSig = sig;
     dockEl.innerHTML = DOCK.map((t) =>
       `<button class="dock-item${view.tab === t.id ? ' on' : ''}" data-act="tab" data-id="${t.id}">` +
-      `<span class="ico">${t.ico}</span><span>${t.label}</span></button>`).join('');
+      `<span class="ico">${ic(t.ico)}</span><span>${t.label}</span></button>`).join('');
   }
 
   function setTab(id) {
@@ -265,7 +296,7 @@
     }
     const map = {
       map: renderMap, bag: renderBag, gear: renderGear, rod: renderRod, bait: renderBait,
-      stats: renderStats, quest: renderQuests, ach: renderAch, codex: renderCodex, more: renderMore,
+      stats: renderStats, quest: renderQuests, ach: renderAch, codex: renderCodex, shop: renderShop, more: renderMore,
     };
     screenEl.innerHTML = (map[view.tab] || renderFish)();
     sideEl.innerHTML = '';
@@ -597,8 +628,12 @@
     }
     const box = $('s-rarity');
     if (box) {
-      const parts = A.RARITY_ORDER.filter((r) => counts[r]).map((r) =>
-        `<span class="rarity-chip r-${r}">${RN(r)} ×${cn(counts[r])}</span>`);
+      const total = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
+      const parts = A.RARITY_ORDER.filter((r) => counts[r]).map((r) => {
+        const share = (counts[r] / total * 100).toFixed(1);
+        return `<span class="rarity-chip r-${r}" style="--share:${share}%" title="${RN(r)} ${num(counts[r])} 条 · 占 ${share}%">` +
+          `<span>${RN(r)}</span><span>×${cn(counts[r])}</span></span>`;
+      });
       box.innerHTML = parts.length ? parts.join('') : '<span class="note">暂无鱼获</span>';
     }
   }
@@ -1018,6 +1053,84 @@
       </div>`;
   }
 
+  // ---------- 遗物商店（原版 shop.ts 数值）----------
+  function renderShop() {
+    const p = A.shopPublic();
+    const b = p.balances;
+    const buffCards = A.SHOP_BUFFS.map((d) => {
+      const bal = d.currency === 'fragment' ? b.fragments : b.relics;
+      const afford = bal >= d.price;
+      const unit = d.currency === 'fragment' ? '碎片' : '遗物';
+      const catName = { experience: '经验', strength: '力量', luck: '运气' }[d.cat] || d.cat;
+      return `<div class="shop-item">
+        <div class="shop-item-top"><span class="shop-item-name">${esc(d.name)}</span><span class="shop-tag ${d.cat}">${catName}</span></div>
+        <div class="shop-item-desc">${esc(d.desc)} · ${d.seconds / 60} 分钟</div>
+        <div class="shop-item-buy">
+          <span class="price ${afford ? '' : 'poor'}">${num(d.price)} ${unit}</span>
+          <button class="btn sm primary" data-act="buybuff" data-id="${d.id}" ${afford ? '' : 'disabled'}>购买</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    const active = p.buffs.length
+      ? p.buffs.map((x) => `<span class="buff-chip ${x.cat}">${esc(x.name)} · ${dur(x.endsAt - Date.now())}</span>`).join('')
+      : '<span class="note">当前无生效中的增益</span>';
+
+    const weeklyRows = p.weekly.map((w) => {
+      const isRelic = w.target === 'relic';
+      const qty = view.shopQty[w.target];
+      const cost = A.weeklyExchangeCost(w.target, w.sold, qty);
+      const afford = b.gold >= cost && qty <= w.remaining;
+      const unit = isRelic ? '遗物' : '碎片';
+      return `<div class="shop-ex-row">
+        <div class="shop-ex-info"><b>${unit}</b>
+          <span class="hint">本周 ${num(w.sold)}/${num(w.limit)} · 剩余 ${num(w.remaining)}</span></div>
+        <div class="shop-ex-next">当前单价 <b>${w.unitPrice == null ? '已兑完' : cn(w.unitPrice) + ' 金'}</b></div>
+        <div class="shop-ex-buy">
+          <select class="qty-sel" data-act="shopqty" data-id="${w.target}" aria-label="兑换数量">
+            ${[1, 10, 100].map((n) => `<option value="${n}" ${n === qty ? 'selected' : ''}>${n}</option>`).join('')}
+          </select>
+          <button class="btn sm primary" data-act="weeklyex" data-id="${w.target}" ${afford ? '' : 'disabled'}>兑换 ${qty} · ${cn(cost)} 金</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    const f = p.fragmentExchange;
+    const fq = view.shopQty.frag;
+    const fAfford = b.fragments >= fq && fq <= f.remaining;
+    return `<div class="panel">
+        <div class="panel-head"><h2>遗物商店</h2><span class="hint">原版增益与兑换 · 每周一重置</span></div>
+        <div class="shop-balances">
+          <span>金币 <b class="gold">${cn(b.gold)}</b></span>
+          <span>遗物 <b class="relic">${cn(b.relics)}</b></span>
+          <span>碎片 <b>${cn(b.fragments)}</b></span>
+        </div>
+        <div class="buff-active"><span class="k">生效中</span><div>${active}</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>临时增益</h2><span class="hint">购买后立即生效，可续期</span></div>
+        <div class="shop-grid">${buffCards}</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>周兑换</h2><span class="hint">价格随本周兑换量上涨</span></div>
+        <div class="shop-ex-list">${weeklyRows}</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>碎片兑换</h2><span class="hint">1 碎片 = ${f.relicsPerFragment} 遗物</span></div>
+        <div class="shop-ex-row">
+          <div class="shop-ex-info"><b>碎片 → 遗物</b>
+            <span class="hint">本周 ${num(f.spent)}/${num(f.limit)} · 剩余 ${num(f.remaining)}</span></div>
+          <div class="shop-ex-next">比例 <b>1 : ${f.relicsPerFragment}</b></div>
+          <div class="shop-ex-buy">
+            <select class="qty-sel" data-act="shopqty" data-id="frag" aria-label="兑换数量">
+              ${[1, 10, 100].map((n) => `<option value="${n}" ${n === fq ? 'selected' : ''}>${n}</option>`).join('')}
+            </select>
+            <button class="btn sm primary" data-act="fragex" ${fAfford ? '' : 'disabled'}>兑换 ${fq} → ${fq * f.relicsPerFragment} 遗物</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
   // ---------- 更多 ----------
   function isYesterday(last, today) {
     const a = new Date(last + 'T00:00:00+08:00').getTime();
@@ -1059,7 +1172,7 @@
           <div class="panel-actions">
             <button class="btn" data-act="export">导出并复制</button>
             <button class="btn" data-act="import">从下方文本导入</button>
-            <button class="btn danger" data-act="reset">${view.confirmReset ? '确认清空？再点一次' : '重置存档'}</button>
+            <button class="btn danger${view.confirmReset ? ' confirm' : ''}" data-act="reset">${view.confirmReset ? '确认清空？再点一次' : '重置存档'}</button>
           </div>
           <textarea id="savebox" placeholder="导出的存档串会出现在这里；也可以粘贴存档串后点「从下方文本导入」"></textarea>
         </div>
@@ -1189,6 +1302,10 @@
       case 'talent': after(A.upgradeTalent(id)); return;
       case 'talentreset': after(A.resetTalents()); return;
 
+      case 'buybuff': after(A.buyShopBuff(id)); return;
+      case 'weeklyex': after(A.weeklyExchange(id, view.shopQty[id] || 1)); return;
+      case 'fragex': after(A.fragmentToRelic(view.shopQty.frag || 1)); return;
+
       case 'theme': toggleTheme(); return;
       case 'checkin': after(A.checkin()); return;
 
@@ -1240,6 +1357,13 @@
         return;
       }
     }
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-act="shopqty"]');
+    if (!el) return;
+    view.shopQty[el.dataset.id] = Number(el.value) || 1;
+    render();
   });
 
   document.addEventListener('keydown', (e) => {

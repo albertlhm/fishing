@@ -83,6 +83,46 @@
     { day: 7, gold: 0, relics: 0, fragments: 0, chest: '奥术宝箱' },
   ];
 
+  // ================= 遗物商店（routes/shop.ts + seed/run.ts）=================
+  // 临时增益：个人经验 / 力量 / 运气。bp = bonusBasisPoints（10000 = +100%）
+  const SHOP_BUFFS = [
+    { id: 'relic-xp-i', name: '潮痕研习 I', desc: '个人经验 +30%', shop: 'relic', currency: 'relic', cat: 'experience', bp: 3000, price: 75, seconds: 1800 },
+    { id: 'relic-xp-ii', name: '潮痕研习 II', desc: '个人经验 +75%', shop: 'relic', currency: 'relic', cat: 'experience', bp: 7500, price: 150, seconds: 1800 },
+    { id: 'relic-strength-i', name: '渊流臂力 I', desc: '有效力量 +10%', shop: 'relic', currency: 'relic', cat: 'strength', bp: 1000, price: 75, seconds: 1800 },
+    { id: 'relic-strength-ii', name: '渊流臂力 II', desc: '有效力量 +25%', shop: 'relic', currency: 'relic', cat: 'strength', bp: 2500, price: 150, seconds: 1800 },
+    { id: 'relic-luck-i', name: '星鳞灵感 I', desc: '有效运气 +10%', shop: 'relic', currency: 'relic', cat: 'luck', bp: 1000, price: 75, seconds: 1800 },
+    { id: 'relic-luck-ii', name: '星鳞灵感 II', desc: '有效运气 +25%', shop: 'relic', currency: 'relic', cat: 'luck', bp: 2500, price: 150, seconds: 1800 },
+    { id: 'fragment-personal-xp', name: '碎光顿悟', desc: '个人经验 +25%', shop: 'fragment', currency: 'fragment', cat: 'experience', bp: 2500, price: 20, seconds: 7200 },
+  ];
+  const SHOP_BUFF_BY_ID = new Map(SHOP_BUFFS.map((b) => [b.id, b]));
+  // 周兑换（WEEKLY_EXCHANGE_CONFIG）：价格随本周已兑量指数增长
+  const WEEKLY_EXCHANGE_CONFIG = {
+    relic: { limit: 3000, basePrice: 3000, growthBp: 15000 },
+    fragment: { limit: 300, basePrice: 30000, growthBp: 10000 },
+  };
+  const FRAGMENT_WEEKLY_LIMIT = 1000;
+  const RELICS_PER_FRAGMENT = 5;
+
+  function weekStartInfo(nowMs) {
+    const china = new Date((nowMs || Date.now()) + 8 * 3600 * 1000);
+    const day = (china.getUTCDay() + 6) % 7;
+    const monday = new Date(Date.UTC(china.getUTCFullYear(), china.getUTCMonth(), china.getUTCDate() - day));
+    const p = (n) => String(n).padStart(2, '0');
+    const key = `${monday.getUTCFullYear()}-${p(monday.getUTCMonth() + 1)}-${p(monday.getUTCDate())}`;
+    const endsAt = Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + 7) - 8 * 3600 * 1000;
+    return { key, endsAt };
+  }
+  function weeklyUnitPrice(target, sold) {
+    const c = WEEKLY_EXCHANGE_CONFIG[target];
+    const progress = c.limit > 0 ? Math.max(0, sold) / c.limit : 0;
+    return Math.floor(c.basePrice * Math.pow(1 + c.growthBp / 10000, progress));
+  }
+  function weeklyExchangeCost(target, sold, qty) {
+    let cost = 0;
+    for (let i = 0; i < qty; i += 1) cost += weeklyUnitPrice(target, sold + i);
+    return cost;
+  }
+
   // ================= 任务（services/quests.ts）=================
   const QUEST_PERIODS = ['daily', 'weekly', 'monthly'];
   const QUEST_SLOTS = 5;
@@ -382,6 +422,8 @@
       title: null,
       talents: {},
       fishValue: {},
+      // 遗物商店：生效中的增益 + 本周兑换记录（按周 key 存，跨周自动失效）
+      shop: { buffs: [], exchange: {} },
       tally: newTally(),
     };
   }
@@ -393,6 +435,118 @@
       weatherCasts: {}, baitCasts: {}, biomeCasts: {},
       firstLegendary: 0, firstMythic: 0, firstExotic: 0, firstArcane: 0,
     };
+  }
+
+  // 旧档兼容：补齐 shop 字段，不改任何已有数值
+  function normalizeShop(raw) {
+    const out = { buffs: [], exchange: {} };
+    if (raw && typeof raw === 'object') {
+      if (Array.isArray(raw.buffs)) out.buffs = raw.buffs.filter((b) => b && SHOP_BUFF_BY_ID.has(b.id) && Number(b.endsAt) > 0);
+      if (raw.exchange && typeof raw.exchange === 'object') out.exchange = raw.exchange;
+    }
+    return out;
+  }
+
+  function shopState() {
+    if (!state.shop) state.shop = normalizeShop(null);
+    return state.shop;
+  }
+
+  // 生效中的增益：同 id 可续期（购买时叠加时长），过期不生效
+  function activeBuffs(nowMs) {
+    const now = nowMs || Date.now();
+    const list = shopState().buffs.filter((b) => b.endsAt > now);
+    const out = { expBp: 0, strengthBp: 0, luckBp: 0, list: [] };
+    for (const b of list) {
+      const def = SHOP_BUFF_BY_ID.get(b.id);
+      if (!def) continue;
+      if (def.cat === 'experience') out.expBp += def.bp;
+      else if (def.cat === 'strength') out.strengthBp += def.bp;
+      else if (def.cat === 'luck') out.luckBp += def.bp;
+      out.list.push({ id: b.id, name: def.name, cat: def.cat, bp: def.bp, endsAt: b.endsAt });
+    }
+    return out;
+  }
+
+  // 本周兑换记录（跨周自动清零，沿用原版中国时区周一起算）
+  function exchangeState(nowMs) {
+    const wk = weekStartInfo(nowMs);
+    const sh = shopState();
+    if (!sh.exchange || sh.exchange.week !== wk.key) {
+      sh.exchange = { week: wk.key, relicSold: 0, fragmentSold: 0, fragToRelic: 0 };
+    }
+    return { ...sh.exchange, endsAt: wk.endsAt };
+  }
+
+  function shopPublic(nowMs) {
+    const now = nowMs || Date.now();
+    const ex = exchangeState(now);
+    return {
+      balances: { gold: state.gold, relics: state.relics, fragments: state.fragments },
+      buffs: activeBuffs(now).list,
+      weekly: (['relic', 'fragment']).map((target) => {
+        const c = WEEKLY_EXCHANGE_CONFIG[target];
+        const sold = target === 'relic' ? ex.relicSold : ex.fragmentSold;
+        return {
+          target, limit: c.limit, sold, remaining: Math.max(0, c.limit - sold),
+          unitPrice: sold < c.limit ? weeklyUnitPrice(target, sold) : null,
+          endsAt: ex.endsAt,
+        };
+      }),
+      fragmentExchange: {
+        relicsPerFragment: RELICS_PER_FRAGMENT,
+        limit: FRAGMENT_WEEKLY_LIMIT,
+        spent: ex.fragToRelic,
+        remaining: Math.max(0, FRAGMENT_WEEKLY_LIMIT - ex.fragToRelic),
+        endsAt: ex.endsAt,
+      },
+    };
+  }
+
+  function buyShopBuff(id) {
+    const def = SHOP_BUFF_BY_ID.get(id);
+    if (!def) return { ok: false, msg: '没有这个商品。' };
+    const bal = def.currency === 'fragment' ? 'fragments' : 'relics';
+    if (state[bal] < def.price) return { ok: false, msg: `${bal === 'relics' ? '遗物' : '碎片'}不足，需要 ${def.price}。` };
+    state[bal] -= def.price;
+    const sh = shopState();
+    sh.buffs = sh.buffs.filter((b) => b.id !== id || b.endsAt > Date.now());
+    const existing = sh.buffs.find((b) => b.id === id);
+    if (existing) existing.endsAt += def.seconds * 1000;
+    else sh.buffs.push({ id, endsAt: Date.now() + def.seconds * 1000 });
+    save();
+    const mins = Math.round(def.seconds / 60);
+    return { ok: true, msg: `购买「${def.name}」成功，${def.desc} 生效 ${mins} 分钟。` };
+  }
+
+  function weeklyExchange(target, qty) {
+    const c = WEEKLY_EXCHANGE_CONFIG[target];
+    if (!c || !Number.isFinite(qty) || qty <= 0) return { ok: false, msg: '参数无效。' };
+    qty = Math.floor(qty);
+    const ex = exchangeState();
+    const sold = target === 'relic' ? ex.relicSold : ex.fragmentSold;
+    if (qty > c.limit - sold) return { ok: false, msg: '本周兑换额度不足。' };
+    const cost = weeklyExchangeCost(target, sold, qty);
+    if (state.gold < cost) return { ok: false, msg: `金币不足，需要 ${fmt(cost)}。` };
+    state.gold -= cost;
+    if (target === 'relic') { state.relics += qty; state.shop.exchange.relicSold = sold + qty; }
+    else { state.fragments += qty; state.shop.exchange.fragmentSold = sold + qty; }
+    save();
+    return { ok: true, msg: `兑换 ${qty} ${target === 'relic' ? '遗物' : '碎片'}成功，花费 ${fmt(cost)} 金。` };
+  }
+
+  function fragmentToRelic(qty) {
+    if (!Number.isFinite(qty) || qty <= 0) return { ok: false, msg: '参数无效。' };
+    qty = Math.floor(qty);
+    const ex = exchangeState();
+    if (qty > FRAGMENT_WEEKLY_LIMIT - ex.fragToRelic) return { ok: false, msg: '本周碎片兑换额度不足。' };
+    if (state.fragments < qty) return { ok: false, msg: '碎片不足。' };
+    state.fragments -= qty;
+    const gained = qty * RELICS_PER_FRAGMENT;
+    state.relics += gained;
+    state.shop.exchange.fragToRelic = ex.fragToRelic + qty;
+    save();
+    return { ok: true, msg: `${qty} 碎片兑换 ${gained} 遗物成功。` };
   }
 
   let state = null;
@@ -413,6 +567,7 @@
         state.ach = parsed.ach && typeof parsed.ach === 'object' ? parsed.ach : {};
         state.talents = parsed.talents && typeof parsed.talents === 'object' ? parsed.talents : {};
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
+        state.shop = normalizeShop(parsed.shop);
         state.tally = Object.assign(newTally(), parsed.tally || {});
         state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
         state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
@@ -465,10 +620,11 @@
 
   function effectiveStats() {
     const t = stats().total;
+    const b = activeBuffs();
     return {
-      strength: Math.floor(Math.max(0, t.strength)),
+      strength: Math.floor(Math.max(0, t.strength) * (1 + b.strengthBp / 10000)),
       intelligence: Math.floor(Math.max(0, t.intelligence)),
-      luck: Math.floor(Math.max(0, t.luck)),
+      luck: Math.floor(Math.max(0, t.luck) * (1 + b.luckBp / 10000)),
       endurance: Math.floor(Math.max(0, t.endurance)),
     };
   }
@@ -664,7 +820,7 @@
 
     // 经验
     const intelMult = 1 + Math.min(10, Math.max(0, eff.intelligence) / 100);
-    const xpMult = 1 + mBonus.xpBp / 10000 + tb.xpBp / 10000;
+    const xpMult = 1 + mBonus.xpBp / 10000 + tb.xpBp / 10000 + activeBuffs(nowMs).expBp / 10000;
     result.exp = Math.floor(
       (6.5 + rand() * 0.5) *
       levelMultiplier(s.level) *
@@ -1590,6 +1746,7 @@
       state.ach = parsed.ach || {};
       state.talents = parsed.talents || {};
       state.fishValue = parsed.fishValue || {};
+      state.shop = normalizeShop(parsed.shop);
       save();
       return { ok: true, msg: '存档已导入。' };
     } catch (e) {
@@ -1629,6 +1786,10 @@
     TALENTS, TALENT_MAP, talentState, upgradeTalent, resetTalents, talentCostFor, masteryTotalLevels,
     // 泰坦鱼
     TITAN_SCALE, titanUnitsFor, titanUnitSellPrice, fishStackValue,
+    // 遗物商店
+    SHOP_BUFFS, WEEKLY_EXCHANGE_CONFIG, FRAGMENT_WEEKLY_LIMIT, RELICS_PER_FRAGMENT,
+    weekStartInfo, weeklyUnitPrice, weeklyExchangeCost, activeBuffs, shopPublic,
+    buyShopBuff, weeklyExchange, fragmentToRelic,
     // 杂项
     chinaDate, unlockedSet, discoveredTotal, discoveredByBiome, rodTotalLevels,
   };
