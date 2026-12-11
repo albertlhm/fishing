@@ -41,7 +41,8 @@
 
   // ---------- 视图状态 ----------
   const view = {
-    tab: 'fish', codexBiome: null, confirmReset: false,
+    tab: 'fish', codexBiome: null, codexRarity: 'all', codexSearch: '', codexPage: 0,
+    bagSearch: '', bagSort: 'rarity', bagSelected: new Set(), confirmReset: false,
     questPeriod: 'daily', achCat: 'all', achOnlyClaimable: false,
     shopQty: { relic: 1, fragment: 1, frag: 1 },
     drawerOpen: false,
@@ -51,12 +52,27 @@
   let fishDom = null;
   let sideDom = null;
   let toastTimer = null;
+  let titleFlashUntil = 0;
+  const SOUND_KEY = 'arcane-sound-enabled';
+  let soundOn = localStorage.getItem(SOUND_KEY) === '1';
+
+  function playRareTone() {
+    if (!soundOn) return;
+    try { const Ctx=window.AudioContext||window.webkitAudioContext; if(!Ctx)return; const ctx=new Ctx(); [880,1174,1568].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,ctx.currentTime+i*.12);g.gain.exponentialRampToValueAtTime(.07,ctx.currentTime+i*.12+.025);g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+i*.12+.24);o.connect(g);g.connect(ctx.destination);o.start(ctx.currentTime+i*.12);o.stop(ctx.currentTime+i*.12+.25);});setTimeout(()=>ctx.close(),700); } catch(e) {}
+  }
 
   function toast(msg, ok = true) {
     toastEl.textContent = msg;
     toastEl.className = 'toast show' + (ok ? '' : ' bad');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 2400);
+  }
+
+  function announceRareCatch(results) {
+    if (!results.some((r) => RI(r.rarity) >= 6)) return;
+    titleFlashUntil = Date.now() + 5000;
+    playRareTone();
+    updateHud();
   }
 
   // ---------- 改名弹窗 ----------
@@ -231,6 +247,14 @@
     const d = new Date();
     $('clock').textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+    const runDone = s.run ? s.run.totalCasts - s.run.remaining : 0;
+    const titleBase = s.run ? `钓鱼中 ${num(runDone)}/${num(s.run.totalCasts)}` : (A.state.biome ? (A.biomeById.get(s.biome) || {}).name : '待机');
+    const equippedTitle = s.title ? A.TITLE_BY_ID.get(s.title) : null;
+    const playerTitle = equippedTitle ? ` · ${equippedTitle.name}` : ' · 奥术摸鱼大师';
+    if (Date.now() < titleFlashUntil && Math.floor(Date.now() / 350) % 2 === 0) document.title = `★ 稀有发现！${playerTitle}`;
+    else document.title = `${titleBase} ${playerTitle}`;
+    const soundBtn = $('sound-btn');
+    if (soundBtn) { soundBtn.classList.toggle('on', soundOn); soundBtn.setAttribute('aria-pressed', String(soundOn)); soundBtn.title = soundOn ? '关闭稀有鱼提示音' : '开启稀有鱼提示音'; }
     const titleEl = $('h-title');
     if (titleEl) {
       const t = s.title ? A.TITLE_BY_ID.get(s.title) : null;
@@ -337,13 +361,13 @@
         const extra = badge === 'dot'
           ? '<span class="dot"></span>'
           : badge ? `<span class="badge">${badge}</span>` : '';
-        return `<button class="tab${view.tab === t.id ? ' on' : ''}" data-act="tab" data-id="${t.id}" title="${t.label}">` +
+        return `<button class="tab${view.tab === t.id ? ' on' : ''}" data-act="tab" data-id="${t.id}" data-tooltip="${t.label}" aria-label="${t.label}" title="${t.label}">` +
           `<span class="ico">${ic(t.ico)}</span><span class="label">${t.label}</span>${extra}</button>`;
       }).join('');
       return `<div class="nav-group">${g.group}</div>${items}`;
     }).join('');
     tabsEl.innerHTML =
-      `<div class="nav-head"><span>导航菜单</span><button class="collapse-btn" data-act="collapse" title="折叠 / 展开侧栏">${ic('panel')}</button></div>` +
+      `<div class="nav-head"><span>导航菜单</span><button class="collapse-btn" data-act="collapse" data-tooltip="折叠 / 展开侧栏" aria-label="折叠 / 展开侧栏" title="折叠 / 展开侧栏">${ic('panel')}</button></div>` +
       groups;
   }
 
@@ -404,7 +428,8 @@
       map: renderMap, bag: renderBag, gear: renderGear, rod: renderRod, bait: renderBait,
       stats: renderStats, quest: renderQuests, ach: renderAch, codex: renderCodex, shop: renderShop, more: renderMore,
     };
-    screenEl.innerHTML = (map[view.tab] || renderFish)();
+    const pageNames = { map: '水域地图', bag: '鱼篓', gear: '装备', rod: '鱼竿', bait: '鱼饵', stats: '属性与天赋', quest: '任务', ach: '成就', codex: '图鉴', shop: '遗物商店', more: '更多' };
+    screenEl.innerHTML = `<h1 class="sr-only">${pageNames[view.tab] || '钓鱼'}</h1>` + ((map[view.tab] || renderFish)());
     sideEl.innerHTML = '';
     sideDom = null;
   }
@@ -471,6 +496,7 @@
   function pushResults(results) {
     let ups = 0;
     const mastery = [];
+    announceRareCatch(results);
     for (const r of results) {
       pushFeed({ type: 'catch', r });
       if (r.levelUps) ups += r.levelUps;
@@ -524,11 +550,11 @@
     const xpPct = Math.round((weather.xp - 1) * 100);
 
     screenEl.innerHTML = `
+      <h1 class="sr-only">钓鱼</h1>
       <section class="panel fishing-main">
         <div class="fish-top">
           <div class="fish-map">
             <span class="fish-map-name" id="w-map">${esc(biome.name)}</span>
-            <button class="btn sm ghost" data-act="tab" data-id="map">切换</button>
             <button class="btn sm ghost" data-act="pack" title="钓鱼途中也能换图、换饵、换竿、换装备">行囊</button>
           </div>
           <div class="fish-weather">
@@ -558,10 +584,10 @@
             </span>
           </div>
           <div class="fish-attrs-line">
-            <span>力 <b id="f-str">${num(eff.strength)}</b></span>
-            <span>智 <b id="f-int">${num(eff.intelligence)}</b></span>
-            <span>运 <b id="f-luk">${num(eff.luck)}</b></span>
-            <span>耐 <b id="f-end">${num(eff.endurance)}</b></span>
+            <span title="力量：影响单杆可钓数量上限">力 <b id="f-str">${num(eff.strength)}</b></span>
+            <span title="智力：提升经验倍率与额外金币">智 <b id="f-int">${num(eff.intelligence)}</b></span>
+            <span title="运气：提高高稀有度鱼获机会">运 <b id="f-luk">${num(eff.luck)}</b></span>
+            <span title="耐力：决定每轮垂钓杆数">耐 <b id="f-end">${num(eff.endurance)}</b></span>
           </div>
         </div>
       </section>
@@ -640,12 +666,12 @@
         ` · <span class="gold">+${num(s.run.gold)}</span> 金` +
         ` · +${num(s.run.exp)} 经验` +
         ` · 鱼 ${num(s.run.fish)} 条` +
-        ` · <span class="countdown">${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
+        ` · <span class="countdown" title="距离下一次自动抛竿的倒计时">下一杆 ${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
       fishDom.bar.style.width = pct(done, s.run.totalCasts) + '%';
       // 「在线垂钓中」已由顶栏状态承担，这里只留离线说明与快捷入口，避免重复
       fishDom.status.innerHTML =
         '<span class="status-pill">关掉页面也按 6 秒/杆继续结算</span>' +
-        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
+        '';
     } else {
       const total = Math.max(100, eff.endurance * 2);
       fishDom.btn.textContent = '开始钓鱼';
@@ -657,7 +683,7 @@
       fishDom.bar.style.width = '0%';
       fishDom.status.innerHTML =
         '<span class="status-pill">还没开始这一轮</span>' +
-        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
+        '';
     }
     updateSideStats();
   }
@@ -665,29 +691,17 @@
   // ---------- 右侧信息栏 ----------
   function renderSide() {
     if (sideDom && $('latest-catch')) return;
-    sideEl.innerHTML = `
-      <section class="panel latest-card side-compact">
-        <div class="panel-head"><h2>最新鱼获</h2><span class="hint">最近结算</span></div>
-        <div id="latest-catch">${latestHtml(latestItem)}</div>
-      </section>
-      <section class="panel side-summary">
-        <div class="side-title">累计统计</div>
-        <div class="stat-grid">
-          <div class="stat-cell"><span class="k">抛竿</span><span class="v" id="s-casts">0</span></div>
-          <div class="stat-cell"><span class="k">鱼获</span><span class="v" id="s-fish">0</span></div>
-          <div class="stat-cell"><span class="k">装备</span><span class="v" id="s-gear">0</span></div>
-          <div class="stat-cell"><span class="k">宝箱</span><span class="v" id="s-chests">0</span></div>
-        </div>
-        <div class="side-title">鱼获分类</div>
-        <div class="rarity-grid" id="s-rarity"></div>
-        <div class="side-title">其他收获</div>
-        <div class="harvest-list compact">
-          <div class="harvest-item relic"><span>遗物</span><b id="s-relics">0</b></div>
-          <div class="harvest-item"><span>碎片</span><b id="s-fragments">0</b></div>
-          <div class="harvest-item"><span>已发现鱼种</span><b id="s-codex">0</b></div>
-          <div class="harvest-item gold"><span>金币结余</span><b id="s-gold">0</b></div>
-        </div>
-      </section>`;
+    sideEl.innerHTML = `<section class="panel latest-card side-compact"><div class="panel-head"><h2>最新鱼获</h2><span class="hint">最近结算</span></div><div id="latest-catch">${latestHtml(latestItem)}</div></section>
+      <section class="panel codex-progress-card"><div class="panel-head"><h2>图鉴进度</h2><span class="hint" id="side-codex-count">0 / ${D.fish.length}</span></div><div class="qbar"><i id="side-codex-bar"></i></div><p>已发现鱼种占全世界鱼种的比例</p><button class="btn sm" data-act="tab" data-id="codex">打开图鉴</button></section>`;
+    const summary = document.createElement('section');
+    summary.className = 'panel side-summary';
+    summary.innerHTML = `<div class="side-title">累计统计</div><div class="stat-grid">
+      <div class="stat-cell"><span class="k">抛竿</span><span class="v" id="s-casts">0</span></div><div class="stat-cell"><span class="k">鱼获</span><span class="v" id="s-fish">0</span></div>
+      <div class="stat-cell"><span class="k">装备</span><span class="v" id="s-gear">0</span></div><div class="stat-cell"><span class="k">宝箱</span><span class="v" id="s-chests">0</span></div></div>
+      <div class="side-title">鱼获分类</div><div class="rarity-grid" id="s-rarity"></div><div class="side-title">其他收获</div><div class="harvest-list compact">
+      <div class="harvest-item relic"><span>遗物</span><b id="s-relics">0</b></div><div class="harvest-item"><span>碎片</span><b id="s-fragments">0</b></div>
+      <div class="harvest-item"><span>已发现鱼种</span><b id="s-codex">0</b></div><div class="harvest-item gold"><span>金币结余</span><b id="s-gold">0</b></div></div>`;
+    screenEl.appendChild(summary);
     sideDom = {};
     updateLatest();
     updateSideStats();
@@ -742,6 +756,7 @@
     set('s-relics', cn(s.relics));
     set('s-fragments', cn(s.fragments));
     set('s-codex', cn(A.discoveredTotal()));
+    const count = A.discoveredTotal(); const sc=$('side-codex-count'); if(sc)sc.textContent=`${num(count)} / ${num(D.fish.length)}`; const sb=$('side-codex-bar'); if(sb)sb.style.width=pct(count,D.fish.length)+'%';
     set('s-gold', cn(s.gold));
 
     const counts = {};
@@ -797,7 +812,7 @@
     }).join('');
     const hint = running ? '钓鱼中也能换图 · 下一杆生效' : '等级与金币双门槛解锁';
     return `<div class="panel"><div class="panel-head"><h2>水域</h2><span class="hint">${hint}</span></div>
-      <div class="rows">${rows}</div></div>`;
+      <div class="map-grid">${rows}</div></div>`;
   }
 
   // ---------- 鱼篓 ----------
@@ -809,37 +824,47 @@
       .sort((a, b) => RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
   }
   function renderBag() {
-    const list = fishList();
-    if (!list.length) {
-      return `<div class="panel"><div class="panel-head"><h2>鱼篓</h2></div>
-        <div class="empty">鱼篓是空的。去「钓鱼」甩一杆。</div></div>`;
-    }
-    const totalQty = list.reduce((a, x) => a + x.n, 0);
-    const totalGold = list.reduce((a, x) => a + A.fishStackValue(x.def.id), 0);
-    const rows = list.slice(0, 80).map((it, i) => {
+    const all = fishList();
+    const q = view.bagSearch.trim().toLocaleLowerCase();
+    const list = all.filter((x) => !q || x.def.n.toLocaleLowerCase().includes(q) || (A.biomeById.get(x.def.b)?.name || '').includes(q));
+    if (!all.length) return `<div class="panel"><div class="panel-head"><h2>鱼篓</h2></div><div class="empty">鱼篓是空的。去「钓鱼」甩一杆。</div></div>`;
+    const totalQty = all.reduce((a, x) => a + x.n, 0);
+    const totalGold = all.reduce((a, x) => a + A.fishStackValue(x.def.id), 0);
+    const sort = view.bagSort;
+    list.sort((a, b) => sort === 'price' ? b.def.p - a.def.p : sort === 'count' ? b.n - a.n : RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
+    const visible = list;
+    const rows = visible.map((it, i) => {
       const rc = 'r-' + it.def.r;
       const stack = A.fishStackValue(it.def.id);
       const unit = it.n > 0 ? stack / it.n : it.def.p;
       const titan = unit > it.def.p + 0.5 ? '<span class="chip tchip">泰坦</span>' : '';
-      return `<div class="row">
-        <span class="idx">${String(i + 1).padStart(2, '0')}</span>
-        <div class="main">
-          <span class="name ${rc}">${esc(it.def.n)} <span class="chip ${rc}">${RN(it.def.r)}</span>${titan}</span>
-          <span class="meta">单价 ${cn(Math.round(unit))} · 合计 <em>${cn(stack)}</em></span>
-        </div>
-        <span class="num">×${num(it.n)}</span>
-        <div class="acts">
+      const checked = view.bagSelected.has(it.def.id);
+      return `<div class="bag-row${checked ? ' selected' : ''}" data-fish-id="${it.def.id}">
+        <label class="bag-check"><input type="checkbox" data-act="bagselect" data-id="${it.def.id}" ${checked ? 'checked' : ''} aria-label="选择${esc(it.def.n)}"></label>
+        <span class="bag-index">${String(i + 1).padStart(2, '0')}</span>
+        <div class="bag-name"><b class="${rc}">${esc(it.def.n)}</b>${titan}</div>
+        <span class="bag-rarity chip ${rc}">${RN(it.def.r)}</span>
+        <span class="bag-unit">${cn(Math.round(unit))} 金/条</span>
+        <span class="bag-qty">×${num(it.n)}</span>
+        <span class="bag-total">${cn(stack)} 金</span>
+        <div class="bag-actions">
           <button class="btn sm" data-act="sell" data-id="${it.def.id}" data-n="1">卖1</button>
           <button class="btn sm" data-act="sell" data-id="${it.def.id}" data-n="10">卖10</button>
-          <button class="btn sm" data-act="sell" data-id="${it.def.id}" data-n="0">全卖</button>
+          <button class="btn sm danger" data-act="sell" data-id="${it.def.id}" data-n="0">全卖</button>
         </div>
       </div>`;
     }).join('');
-    const more = list.length > 80 ? `<div class="note" style="margin-top:8px">… 另有 ${list.length - 80} 种鱼未列出，可直接全部卖出</div>` : '';
-    return `<div class="panel">
-      <div class="panel-head"><h2>鱼篓 · ${num(totalQty)} 条</h2>
-        <button class="btn sm" data-act="sellAll">全部卖出 ${cn(totalGold)} 金</button></div>
-      <div class="rows">${rows}</div>${more}</div>`;
+    const selectedCount = [...view.bagSelected].filter((id) => (A.state.fish[id] || 0) > 0).length;
+    return `<div class="panel bag-panel">
+      <div class="panel-head"><h2>鱼篓 · ${num(totalQty)} 条 / ${all.length} 种</h2><button class="btn sm" data-act="sellAll">全部卖出 ${cn(totalGold)} 金</button></div>
+      <div class="bag-toolbar">
+        <input class="search-input" type="search" placeholder="搜索鱼名或水域" value="${esc(view.bagSearch)}" data-act="bagsearch" aria-label="搜索鱼篓">
+        <label class="sort-label">排序 <select data-act="bagsort" aria-label="鱼篓排序"><option value="rarity" ${sort==='rarity'?'selected':''}>稀有度</option><option value="price" ${sort==='price'?'selected':''}>单价</option><option value="count" ${sort==='count'?'selected':''}>数量</option></select></label>
+        <button class="btn sm" data-act="bagselectall">${selectedCount === list.length && list.length ? '取消全选' : '全选当前'}</button>
+        <button class="btn sm danger" data-act="sellselected" ${selectedCount ? '' : 'disabled'}>批量卖出 ${selectedCount} 种</button>
+      </div>
+      <div class="bag-table-wrap"><div class="bag-table-head"><span></span><span></span><span>鱼种</span><span>稀有度</span><span>单价</span><span>数量</span><span>合计</span><span>操作</span></div>${rows || '<div class="empty">没有匹配的鱼种。</div>'}</div>
+    </div>`;
   }
 
   // ---------- 装备 ----------
@@ -1105,7 +1130,7 @@
     const rows = ['strength', 'intelligence', 'luck', 'endurance'].map((k) => {
       const bd = `基础 ${num(st.base[k])} · 竿 ${num(st.rod[k])} · 装 ${num(st.gear[k])}`;
       return `<div class="statrow">
-        <span class="nm">${A.STAT_NAME[k]}</span>
+        <span class="nm" title="${({strength:'影响单杆鱼获数量上限',intelligence:'提升经验倍率和额外金币',luck:'增加高稀有度鱼获概率',endurance:'决定每轮钓鱼杆数'})[k]}">${A.STAT_NAME[k]}</span>
         <span class="bd">${bd}</span>
         <span class="tot">${num(st.total[k])}</span>
         <button class="btn sm" data-act="alloc" data-id="${k}" data-n="1" ${s.unspent > 0 ? '' : 'disabled'}>+1点</button>
@@ -1113,6 +1138,8 @@
         <button class="btn sm" data-act="buypoint" data-id="${k}" data-n="1" ${s.gold >= 10000 ? '' : 'disabled'}>买1</button>
       </div>`;
     }).join('');
+    const trackedHours = Math.max(1/60, (Date.now() - (s.createdAt || Date.now())) / 3600000);
+    const incomePanel = renderProgressStats(trackedHours);
     return `<div class="panel"><div class="panel-head"><h2>属性</h2>
         <span class="hint">未分配 ${num(s.unspent)} 点 · 买点 1 万金/点</span></div>
       <div class="cards" style="margin-bottom:10px">
@@ -1126,8 +1153,27 @@
         <button class="btn danger sm" data-act="resetstats">洗点（1 万金）</button>
         <span class="note">洗点后除耐力 100 外的点数全部返还</span>
       </div></div>
+    ${incomePanel}
     ${renderTalents()}`;
   }
+  function renderProgressStats(hours) {
+    const s=A.state, t=s.tally || {};
+    const expTotal=(t.expEarned||0);
+    const goldTotal=(t.goldEarned||0);
+    const rarity=Object.fromEntries(A.RARITY_ORDER.map(r=>[r,0]));
+    const biomes=Object.fromEntries(D.biomes.map(b=>[b.id,{name:b.name,fish:0,casts:(t.biomeCasts||{})[b.id]||0}]));
+    for(const [id,n] of Object.entries(s.codex||{})){const f=A.fishById.get(id);if(!f||!n)continue;rarity[f.r]=(rarity[f.r]||0)+n;if(biomes[f.b])biomes[f.b].fish+=n;}
+    const totalFish=Object.values(rarity).reduce((a,b)=>a+b,0)||1;
+    const rarityHtml=A.RARITY_ORDER.filter(r=>rarity[r]>0).map(r=>`<div class="stat-rarity"><span class="r-${r}">${RN(r)}</span><div class="qbar"><i class="r-fill-${r}" style="width:${pct(rarity[r],totalFish)}%"></i></div><b>${num(rarity[r])}</b></div>`).join('')||'<div class="empty">还没有鱼获记录。</div>';
+    const biomeList=Object.values(biomes).filter(b=>b.casts||b.fish).sort((a,b)=>b.casts-a.casts||b.fish-a.fish);
+    const maxC=Math.max(1,...biomeList.map(b=>b.casts));
+    const biomeHtml=biomeList.map(b=>`<div class="biome-stat"><span>${esc(b.name)}</span><div class="qbar"><i style="width:${pct(b.casts,maxC)}%"></i></div><b>${num(b.casts)} 杆</b><small>${num(b.fish)} 条已收录鱼获</small></div>`).join('')||'<div class="empty">尚无水域垂钓记录。</div>';
+    return `<div class="panel stats-panel"><div class="panel-head"><h2>垂钓统计</h2><span class="hint">按本机存档统计</span></div>
+      <div class="cards"><div class="card"><span class="k">金币收入 / 小时</span><span class="v">${cn(Math.round(goldTotal/hours))}</span></div><div class="card"><span class="k">经验收入 / 小时</span><span class="v">${cn(Math.round(expTotal/hours))}</span></div><div class="card"><span class="k">金币累计</span><span class="v">${cn(goldTotal)}</span></div><div class="card"><span class="k">经验累计</span><span class="v">${cn(expTotal)}</span></div></div>
+      <div class="stats-columns"><section><h3>鱼获稀有度分布</h3><div class="rarity-stats">${rarityHtml}</div><p class="note">分布使用图鉴中的历史鱼获数量。</p></section><section><h3>各水域产量对比</h3><div class="biome-stats">${biomeHtml}</div><p class="note">杆数为各水域累计抛竿；鱼数为图鉴已记录总量。</p></section></div>
+      <p class="note">金币/经验速率按当前版本开始记录的累计结算值 ÷ 存档时长计算；旧存档不含过去的收入明细。</p></div>`;
+  }
+
   function renderTalents() {
     const t = A.talentState();
     const rows = t.list.map((it) => {
@@ -1163,46 +1209,47 @@
   function renderCodex() {
     const s = A.state;
     const unlocked = D.biomes.filter((b) => s.unlocked[b.id]);
-    const bid = view.codexBiome && s.unlocked[view.codexBiome] ? view.codexBiome : s.biome;
-    const b = A.biomeById.get(bid);
-    const pool = A.fishByBiome.get(bid) || [];
-    const node = A.masteryNode(bid);
-    const bonus = A.masteryBonus(bid);
-    const chips = unlocked.map((x) => `<button class="btn sm${x.id === bid ? ' on' : ''}" data-act="codexBiome" data-id="${x.id}">${esc(x.name)}</button>`).join('');
+    const allBiomes = view.codexBiome === 'all';
+    const bid = !allBiomes && view.codexBiome && s.unlocked[view.codexBiome] ? view.codexBiome : s.biome;
+    const b = allBiomes ? { name: '全部水域' } : A.biomeById.get(bid);
+    const pool = allBiomes ? D.fish : (A.fishByBiome.get(bid) || []);
+    const masteryBiome = allBiomes ? s.biome : bid;
+    const node = A.masteryNode(masteryBiome);
+    const bonus = A.masteryBonus(masteryBiome);
+    const chips = `<button class="btn sm${allBiomes ? ' on' : ''}" data-act="codexBiome" data-id="all">全部水域</button>` + unlocked.map((x) => `<button class="btn sm${!allBiomes && x.id === bid ? ' on' : ''}" data-act="codexBiome" data-id="${x.id}">${esc(x.name)}</button>`).join('');
     const byR = {};
-    for (const f of pool) {
-      byR[f.r] = byR[f.r] || { total: 0, got: 0 };
-      byR[f.r].total += 1;
-      if ((s.codex[f.id] || 0) > 0) byR[f.r].got += 1;
-    }
+    for (const f of pool) { byR[f.r] = byR[f.r] || { total: 0, got: 0 }; byR[f.r].total += 1; if ((s.codex[f.id] || 0) > 0) byR[f.r].got += 1; }
     const gotAll = Object.values(byR).reduce((a, x) => a + x.got, 0);
-    const coll = A.RARITY_ORDER.filter((r) => byR[r]).map((r) => {
-      const d = byR[r];
-      return `<span class="chip r-${r}" style="margin:2px 4px 2px 0">${RN(r)} ${d.got}/${d.total}</span>`;
+    const rarityChips = [{ id: 'all', label: '全部' }, ...A.RARITY_ORDER.filter((r) => byR[r]).map((r) => ({ id: r, label: RN(r) }))].map((r) => {
+      const d = r.id === 'all' ? { got: gotAll, total: pool.length } : byR[r.id];
+      return `<button class="chipbtn${view.codexRarity === r.id ? ' on' : ''}" data-act="codexrarity" data-id="${r.id}">${r.label}<em>${d.got}/${d.total}</em></button>`;
     }).join('');
     const mrows = A.MASTERY_RARITIES.map((r) => {
-      const e = node[r];
-      const need = A.masteryRequired(r, e.lv);
-      const tgt = A.masteryTargetFish(bid, r, e.lv);
-      return `<div class="mrow">
-        <div class="top"><span class="r-${r}">${RN(r)}</span>
-          <span class="state">Lv${e.lv}</span>
-          <span class="num">${num(e.prog)}/${num(need)}</span>
-          <span class="tgt">${tgt ? '目标：' + esc(tgt.n) : '—'}</span></div>
-        <div class="mbar"><i style="width:${pct(e.prog, need)}%"></i></div>
-      </div>`;
+      const e = node[r], need = A.masteryRequired(r, e.lv), tgt = A.masteryTargetFish(bid, r, e.lv);
+      return `<div class="mrow"><div class="top"><span class="r-${r}">${RN(r)}</span><span class="state">Lv${e.lv}</span><span class="num">${num(e.prog)}/${num(need)}</span><span class="tgt">${tgt ? '目标：' + esc(tgt.n) : '—'}</span></div><div class="mbar"><i style="width:${pct(e.prog, need)}%"></i></div></div>`;
     }).join('');
-    return `<div class="panel">
-        <div class="panel-head"><h2>图鉴</h2><span class="hint">${esc(b.name)} ${gotAll}/${pool.length}</span></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-        <div>${coll}</div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>专精 · Lv${bonus.level}</h2>
-          <span class="hint">金币 +${(bonus.goldBp / 100).toFixed(1)}% · 经验 +${(bonus.xpBp / 100).toFixed(1)}%</span></div>
-        <div class="rows">${mrows}</div>
-        <div class="note" style="margin-top:8px">每完成一档，该水域金币与经验各 +0.5%（神话/奇异/奥秘 +1%）。专精等级取九种稀有度的最小值。</div>
-      </div>`;
+    let fish = pool.filter((f) => view.codexRarity === 'all' || f.r === view.codexRarity);
+    const search = view.codexSearch.trim().toLocaleLowerCase();
+    if (search) fish = fish.filter((f) => (s.codex[f.id] || 0) > 0 && (f.n.toLocaleLowerCase().includes(search) || f.d.toLocaleLowerCase().includes(search)));
+    const pageSize = 120, totalPages = Math.max(1, Math.ceil(fish.length / pageSize));
+    view.codexPage = Math.min(view.codexPage, totalPages - 1);
+    const pageFish = fish.slice(view.codexPage * pageSize, (view.codexPage + 1) * pageSize);
+    const fishCards = pageFish.map((f) => {
+      const discovered = (s.codex[f.id] || 0) > 0;
+      return `<article class="codex-fish${discovered ? ' discovered' : ' undiscovered'} r-border-${f.r}" aria-label="${discovered ? esc(f.n) : '未发现的' + RN(f.r) + '鱼'}">
+        <div class="codex-fish-head"><span class="fish-silhouette" aria-hidden="true">${discovered ? '◉' : '???'}</span><span class="chip r-${f.r}">${RN(f.r)}</span></div>
+        <h3>${discovered ? esc(f.n) : '???'}</h3>
+        <p>${discovered ? esc(f.d) : '尚未发现这种鱼。抛竿探索，揭开它的名字与习性。'}</p>
+        <small>${discovered ? `已发现 ×${num(s.codex[f.id])} · ${cn(f.p)} 金/条` : '未知鱼种 · 轮廓被迷雾遮蔽'}</small>
+      </article>`;
+    }).join('');
+    return `<div class="panel codex-panel"><div class="panel-head"><h2>图鉴 · ${esc(b.name)} ${gotAll}/${pool.length}</h2><span class="hint">已收录鱼类名称与描述 · ${pool.length} 种</span></div>
+      <div class="codex-biomes">${chips}</div><div class="codex-rarities">${rarityChips}</div>
+      <div class="codex-tools"><input class="search-input" type="search" placeholder="搜索已发现的鱼名或描述" value="${esc(view.codexSearch)}" data-act="codexsearch" aria-label="搜索图鉴"><span>${fish.length} 种 · 每页 ${pageSize} 种</span></div>
+      <div class="codex-grid">${fishCards || '<div class="empty">没有符合条件的鱼种。</div>'}</div>
+      <div class="codex-pages"><button class="btn sm" data-act="codexpage" data-n="-1" ${view.codexPage<=0?'disabled':''}>上一页</button><span>第 ${view.codexPage+1} / ${totalPages} 页</span><button class="btn sm" data-act="codexpage" data-n="1" ${view.codexPage>=totalPages-1?'disabled':''}>下一页</button></div>
+    </div>
+    <div class="panel mastery-panel"><div class="panel-head"><h2>专精 · Lv${bonus.level}</h2><span class="hint">金币 +${(bonus.goldBp / 100).toFixed(1)}% · 经验 +${(bonus.xpBp / 100).toFixed(1)}%</span></div><div class="mastery-grid">${mrows}</div><div class="note" style="margin-top:8px">每完成一档，该水域金币与经验各 +0.5%（神话/奇异/奥秘 +1%）。每升 1 级地图专精，获得 1 点专精天赋点。</div></div>`;
   }
 
   // ---------- 遗物商店（原版 shop.ts 数值）----------
@@ -1373,6 +1420,21 @@
     }
   }
 
+  function showRunSummary(summary) {
+    let el=$('run-summary'); if(!el){el=document.createElement('div');el.id='run-summary';el.className='run-summary';el.setAttribute('role','status');document.body.appendChild(el);}
+    el.innerHTML=`<b>本轮钓鱼小结</b><span>${num(summary.casts)} 杆 · ${num(summary.fish)} 条鱼</span><span>+${num(summary.gold)} 金 · +${num(summary.exp)} 经验</span><button class="iconbtn" aria-label="关闭小结" data-act="summaryclose">×</button>`; el.classList.add('show'); clearTimeout(el._timer); el._timer=setTimeout(()=>el.classList.remove('show'),8000);
+  }
+
+  function downloadSave() {
+    const str = A.exportSave();
+    const blob = new Blob([str], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `arcane-save-${new Date().toISOString().slice(0,10)}.txt`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const box = $('savebox'); if (box) box.value = str;
+    toast('存档已导出为文本文件', true);
+  }
+
   // ---------- 交互 ----------
   function after(res) {
     if (!res) return;
@@ -1429,6 +1491,7 @@
           const r = A.stopRun('manual');
           if (r.ok) {
             pushFeed({ type: 'sys', text: `收杆：本轮 ${num(r.summary.casts)} 杆 · +${num(r.summary.gold)} 金 · +${num(r.summary.exp)} 经验 · 鱼 ${num(r.summary.fish)} 条`, cls: 'good' });
+            showRunSummary(r.summary);
           }
         } else {
           const r = A.startRun();
@@ -1480,7 +1543,15 @@
       case 'buypoint': after(A.buyStatPoint(id, n || 1)); return;
       case 'resetstats': after(A.resetStats()); return;
 
-      case 'codexBiome': view.codexBiome = id; render(); return;
+      case 'codexBiome': view.codexBiome = id; view.codexPage = 0; if(view.tab!=='codex')setTab('codex'); else render(); {const m=$('fish-context');if(m)m.classList.remove('show');} return;
+      case 'codexFish': { const fish=A.fishById.get(id); if(fish){view.codexBiome=fish.b;view.codexRarity='all';view.codexSearch=fish.n;view.codexPage=0;setTab('codex');} {const m=$('fish-context');if(m)m.classList.remove('show');} return; }
+      case 'codexrarity': view.codexRarity = id; view.codexPage = 0; render(); return;
+      case 'codexpage': view.codexPage = Math.max(0, view.codexPage + n); render(); return;
+      case 'bagselect': if (el.checked) view.bagSelected.add(id); else view.bagSelected.delete(id); el.closest('.bag-row')?.classList.toggle('selected', el.checked); { const b=$('[data-act="sellselected"]'); if(b){const count=[...view.bagSelected].filter(x=>(A.state.fish[x]||0)>0).length;b.disabled=!count;b.textContent=`批量卖出 ${count} 种`;} } return;
+      case 'bagselectall': { const q=view.bagSearch.toLocaleLowerCase(); const ids=fishList().filter(x=>!q||x.def.n.toLocaleLowerCase().includes(q)||(A.biomeById.get(x.def.b)?.name||'').includes(view.bagSearch)).map(x=>x.def.id); const all=ids.length>0&&ids.every(x=>view.bagSelected.has(x)); ids.forEach(x=>all?view.bagSelected.delete(x):view.bagSelected.add(x)); render(); return; }
+      case 'sellselected': { const ids=[...view.bagSelected]; const r=A.sellFishBatch(ids); if(r.ok)view.bagSelected.clear(); after(r); return; }
+      case 'summaryclose': { const box=$('run-summary'); if(box)box.classList.remove('show'); return; }
+      case 'sound': soundOn=!soundOn; localStorage.setItem(SOUND_KEY,soundOn?'1':'0'); updateHud(); toast(soundOn?'稀有鱼提示音已开启':'提示音已关闭'); return;
 
       case 'qperiod': view.questPeriod = id; render(); return;
       case 'qreroll': after(A.rerollQuests(id)); return;
@@ -1501,6 +1572,7 @@
       case 'theme': toggleTheme(); return;
       case 'checkin': after(A.checkin()); return;
 
+      case 'exportquick': downloadSave(); return;
       case 'export': {
         const str = A.exportSave();
         const box = $('savebox');
@@ -1551,10 +1623,25 @@
     }
   });
 
-  document.addEventListener('change', (e) => {
-    const el = e.target.closest('[data-act="shopqty"]');
+  document.addEventListener('input', (e) => {
+    const el = e.target.closest('[data-act="bagsearch"], [data-act="codexsearch"]');
     if (!el) return;
-    view.shopQty[el.dataset.id] = Number(el.value) || 1;
+    if (el.dataset.act === 'bagsearch') view.bagSearch = el.value;
+    else { view.codexSearch = el.value; view.codexPage = 0; }
+    const at = el.selectionStart; render(); const next=document.querySelector(`[data-act="${el.dataset.act}"]`); if(next){next.focus();next.setSelectionRange(at,at);}
+  });
+  document.addEventListener('contextmenu', (e) => {
+    const row=e.target.closest('.bag-row'); if(!row)return; e.preventDefault(); const id=row.dataset.fishId; const fish=A.fishById.get(id); if(!fish)return;
+    let menu=$('fish-context'); if(!menu){menu=document.createElement('div');menu.id='fish-context';menu.className='fish-context';document.body.appendChild(menu);}
+    menu.innerHTML=`<b>${esc(fish.n)}</b><button data-act="sell" data-id="${id}" data-n="1">卖 1 条</button><button data-act="sell" data-id="${id}" data-n="10">卖 10 条</button><button data-act="sell" data-id="${id}" data-n="0">全部卖出</button><button data-act="codexFish" data-id="${fish.id}">查看图鉴</button>`; menu.style.left=Math.min(e.clientX,innerWidth-190)+'px';menu.style.top=Math.min(e.clientY,innerHeight-220)+'px';menu.classList.add('show');
+  });
+  document.addEventListener('click', (e) => { const m=$('fish-context'); if(m&&!e.target.closest('.fish-context'))m.classList.remove('show'); });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-act="shopqty"], [data-act="bagsort"]');
+    if (!el) return;
+    if (el.dataset.act === 'bagsort') view.bagSort = el.value;
+    else view.shopQty[el.dataset.id] = Number(el.value) || 1;
     render();
   });
 
@@ -1567,6 +1654,10 @@
       else if (view.drawerOpen) toggleDrawer(false);
     }
     if (e.key === 'Enter' && e.target && e.target.id === 'rename-input') saveRename();
+    const typing = e.target && (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName) || e.target.isContentEditable);
+    if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Space') { e.preventDefault(); const btn = $('runbtn'); if (btn) btn.click(); return; }
+    if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) { const target = TABS[Number(e.key)-1]; if(target) setTab(target.id); return; }
+    if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); downloadSave(); }
   });
 
   $('rename-modal').addEventListener('click', (e) => {
@@ -1618,6 +1709,7 @@
           const exp = res.results.reduce((a, r) => a + r.exp, 0);
           const fish = res.results.reduce((a, r) => a + (r.fish ? r.quantity : 0), 0);
           pushFeed({ type: 'sys', text: `离线结算 ${num(res.casts)} 杆 · +${num(gold)} 金 · +${num(exp)} 经验 · 鱼 ${num(fish)} 条`, cls: 'good' });
+          announceRareCatch(res.results);
           for (const r of res.results) {
             pushFeed({ type: 'catch', r });
             if (RI(r.rarity) >= 5) {
