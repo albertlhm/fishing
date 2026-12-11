@@ -475,6 +475,13 @@
     const mastery = [];
     for (const r of results) {
       pushFeed({ type: 'catch', r });
+      if (r.autoSold) pushFeed({ type: 'sys', text: '自动出售 ' + r.fish.n + '，获得 ' + num(r.autoSold) + ' 金', cls: 'good' });
+      if (r.collectionReward) pushFeed({ type: 'sys', text: '图鉴集齐！获得 ' + num(r.collectionReward) + ' 遗物', cls: 'good' });
+      if (r.bountyReward) pushFeed({ type: 'sys', text: '每日悬赏完成！遗物 +' + num(r.bountyReward), cls: 'good' });
+      if (r.commissionReward) pushFeed({ type: 'sys', text: '水域委托完成！遗物 +' + num(r.commissionReward), cls: 'good' });
+      if (r.seasonReward) pushFeed({ type: 'sys', text: '本周主题完成！碎片 +' + num(r.seasonReward), cls: 'good' });
+      if (r.bottleReward) pushFeed({ type: 'sys', text: '漂流瓶：发现潮汐碎片 +' + num(r.bottleReward), cls: 'good' });
+      if (r.streakReward) pushFeed({ type: 'sys', text: '连钓奖励 +' + num(r.streakReward) + ' 金', cls: 'good' });
       if (r.levelUps) ups += r.levelUps;
       if (r.mastery) mastery.push(r.mastery);
       if (r.kind === 'fish' && RI(r.rarity) >= 6) { flashTitle(r.fish.n); playRare(); }
@@ -525,6 +532,9 @@
     const biome = A.biomeById.get(s.biome);
     const { weather, endsAt } = A.currentWeather();
     const bonus = A.masteryBonus(s.biome);
+    const targetNode = A.masteryNode(s.biome);
+    const targetRarity = A.RARITY_ORDER.find((r) => targetNode[r].lv < 60) || 'common';
+    const target = A.masteryTargetFish(s.biome, targetRarity, targetNode[targetRarity].lv);
     const rod = A.rodById.get(s.rod);
     const rodLv = (s.rods[s.rod] && s.rods[s.rod].level) || 1;
     const bait = A.baitById.get(s.bait);
@@ -546,6 +556,7 @@
           </div>
         </div>
         <p class="fish-intro" id="fish-intro">在 <b>${esc(biome.name)}</b> 垂钓：每 6 秒自动抛一杆，钓到的鱼进鱼篓，卖出换金币，再解锁更深的水域与更好的竿饵。</p>
+        <p class="note">专精追踪：<b class="r-${targetRarity}">${target ? esc(target.n) : '—'}</b> · ${num(targetNode[targetRarity].prog)}/${num(A.masteryRequired(targetRarity, targetNode[targetRarity].lv))}（${RN(targetRarity)}）</p>
         <div class="fish-run">
           <button class="btn primary" id="runbtn" data-act="toggleRun">开始钓鱼</button>
           <div class="runmeta" id="runmeta"></div>
@@ -819,6 +830,7 @@
   }
   function renderBag() {
     const list = fishList();
+    const auto = A.state.autoSell || { on: false, maxRarity: 'fine' };
     if (!list.length) {
       return `<div class="panel"><div class="panel-head"><h2>鱼篓</h2></div>
         <div class="empty">鱼篓是空的。去「钓鱼」甩一杆。</div></div>`;
@@ -850,6 +862,7 @@
     return `<div class="panel">
       <div class="panel-head"><h2>鱼篓 · ${num(totalQty)} 条</h2>
         <button class="btn sm" data-act="sellAll">全部卖出 ${cn(totalGold)} 金</button></div>
+      <div class="note">自动出售：${auto.on ? '已开启（优秀及以下）' : '关闭'} <button class="btn sm" data-act="autosell">${auto.on ? '关闭' : '开启'}</button></div>
       <div class="bag-tools"><input data-act="bagsearch" value="${esc(view.bagSearch)}" placeholder="搜索鱼名" aria-label="搜索鱼名"><select data-act="bagsort" aria-label="鱼篓排序"><option value="rarity" ${view.bagSort==='rarity'?'selected':''}>按稀有度</option><option value="price" ${view.bagSort==='price'?'selected':''}>按单价</option><option value="qty" ${view.bagSort==='qty'?'selected':''}>按数量</option></select><button class="btn sm" data-act="bagsell" ${selected.length?'':'disabled'}>卖出已选 ${selected.length} 种</button></div>
       <div class="rows">${rows}</div>${more}</div>`;
   }
@@ -1310,6 +1323,10 @@
     const rarityStats = A.RARITY_ORDER.map(r => met.rarity[r] ? `<span class="chip r-${r}">${RN(r)} ${num(met.rarity[r])}</span>` : '').join('') || '暂无鱼获';
     const biomeStats = Object.entries(met.biome).sort((a,b)=>b[1]-a[1]).map(([id,n]) => `<span class="chip">${esc((A.biomeById.get(id)||{}).name||id)} ${num(n)}</span>`).join('') || '暂无鱼获';
     const t = A.today();
+    const act = s.activities || {};
+    const bountyFish = D.fish[(Number(t.replace(/-/g, '')) * 2654435761 >>> 0) % D.fish.length] || D.fish[0];
+    const commissionName = ((A.biomeById.get(act.commissionBiome || s.biome) || {}).name || '当前水域');
+    const activitiesHtml = '<div class="panel"><div class="panel-head"><h2>今日玩法</h2><span class="hint">自动结算奖励</span></div><div class="rows"><div class="row"><span class="name">每日悬赏 · ' + esc(bountyFish.n) + '</span><span class="meta">' + num(act.bounty || 0) + '/10 · ' + (act.bountyDone ? '已完成' : '完成得遗物 +40') + '</span></div><div class="row"><span class="name">水域委托 · ' + esc(commissionName) + '</span><span class="meta">' + num(act.commission || 0) + '/100 · ' + (act.commissionDone ? '已完成' : '完成得遗物 +60') + '</span></div><div class="row"><span class="name">连钓奖励</span><span class="meta">当前 ' + num(act.streak || 0) + ' 杆，最佳 ' + num(act.bestStreak || 0) + ' 杆 · 每 20 杆 +1,000 金</span></div><div class="row"><span class="name">本周主题</span><span class="meta">' + num(act.seasonFish || 0) + '/500 鱼 · ' + (act.seasonDone ? '已完成' : '完成得碎片 +12') + '</span></div></div><p class="note">套装：穿戴 2 件 +8 运气；4 件 +8 力量；6 件 +8 智力。天气会改变对应的收获概率。</p></div>';
     const checked = s.checkin.last === t;
     const nextCycle = checked
       ? (s.checkin.cycle % 7) + 1
@@ -1329,8 +1346,10 @@
       ['宝箱', num(s.totalChests)], ['保底计数', `奇异 ${num(s.pity.exCur)} / 奥秘 ${num(s.pity.arCur)}`],
       ['最佳鱼获', s.history.best ? `${esc(s.history.best.name)}（${RN(s.history.best.rarity)}）` : '—'],
     ].map(([k, v]) => `<div class="card"><span class="k">${k}</span><span class="v" style="font-size:13px">${v}</span></div>`).join('');
+    const records = (s.history.catches || []).slice(0, 12).map((x) => '<div class="row"><span class="name r-' + x.rarity + '">' + esc(x.name) + '</span><span class="meta">' + esc((A.biomeById.get(x.biomeId) || {}).name || '') + ' · ×' + num(x.qty) + '</span></div>').join('') || '<div class="empty">还没有可回看的钓获。</div>';
     return `
       <div class="panel"><div class="panel-head"><h2>效率统计</h2><span class="hint">从本存档开始累计</span></div><div class="cards"><div class="card"><span class="k">每小时金币</span><span class="v">${cn(met.gold / hours)}</span></div><div class="card"><span class="k">每小时经验</span><span class="v">${cn(met.exp / hours)}</span></div></div><div class="note" style="margin-top:10px">稀有度分布：${rarityStats}</div><div class="note" style="margin-top:8px">水域产量：${biomeStats}</div></div>
+      ${activitiesHtml}
       <div class="panel help-panel" id="help-panel">
         <div class="panel-head"><h2>怎么玩</h2><span class="hint">新手先看这里</span></div>
         <p class="help-lead">这是一款纯文字钓鱼养成游戏：点「开始钓鱼」自动抛竿，钓到的鱼进鱼篓，卖出换金币，再用金币解锁更深的水域、更好的鱼竿与鱼饵。</p>
@@ -1355,6 +1374,7 @@
         <div class="panel-actions"><button class="btn primary" data-act="checkin" ${checked ? 'disabled' : ''}>${checked ? '今日已签到' : '签到'}</button></div>
       </div>
       <div class="panel"><div class="panel-head"><h2>统计</h2></div><div class="cards">${stats}</div></div>
+      <div class="panel"><div class="panel-head"><h2>钓获纪念册</h2><span class="hint">最近钓获</span></div><div class="rows">${records}</div></div>
       <div class="panel">
         <div class="panel-head"><h2>存档</h2><span class="hint">自动保存在本机浏览器</span></div>
         <div class="io">
@@ -1464,6 +1484,7 @@
 
       case 'sell': after(A.sellFish(id, n || null)); return;
       case 'sellAll': after(A.sellFish('all')); return;
+      case 'autosell': { const a = s.autoSell || (s.autoSell = { on: false, maxRarity: 'fine' }); a.on = !a.on; A.save(); toast('自动出售已' + (a.on ? '开启：优秀及以下鱼获将直接卖出' : '关闭')); render(); return; }
       case 'bagsel': view.bagSelected[id] = !view.bagSelected[id]; return;
       case 'bagsell': {
         let gold = 0, count = 0;
@@ -1530,6 +1551,7 @@
 
       case 'export': {
         const str = A.exportSave();
+        try { const k = 'arcane-text-backups'; const all = JSON.parse(localStorage.getItem(k) || '[]'); all.unshift({ at: Date.now(), data: str }); localStorage.setItem(k, JSON.stringify(all.slice(0, 3))); } catch (_) {}
         const box = $('savebox');
         if (box) box.value = str;
         if (navigator.clipboard && navigator.clipboard.writeText) {

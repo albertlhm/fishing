@@ -2696,3 +2696,34 @@ body:not(.js-ready) .app { display: none; }
   .site-foot { font-size: 11px; padding: 12px 10px 18px; }
   .help-lead { font-size: 12px; padding: 9px 10px; }
 }
+
+/* V3.3：中文正文、数值与说明文字采用独立层级，提升长文阅读性。 */
+:root { --font-ui: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif; --font-number: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+html, body { font-family: var(--font-ui); font-size: 14.5px; line-height: 1.62; text-rendering: optimizeLegibility; }
+.brand h1, .brand b { color: var(--ink-strong); font-size: 15px; font-weight: 700; letter-spacing: .025em; }
+.brand small { font-size: 9.5px; letter-spacing: .11em; }
+.panel-head h2 { font-size: 18px; font-weight: 700; letter-spacing: .01em; }
+.panel-head .hint, .note { font-size: 12px; line-height: 1.65; }
+.help-lead { font-size: 14px; line-height: 1.75; }
+.help-list { gap: 5px; }
+.help-list .h { margin-top: 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.help-list .i { font-size: 13px; line-height: 1.65; }
+.help-list .i b { font-weight: 700; }
+.row .name, .qdesc, .aname, .tname { font-size: 13px; }
+.row .meta, .adesc, .tdesc, .mrow .top .tgt { font-size: 11.5px; line-height: 1.5; }
+.card .k, .stat-cell .k { font-size: 11px; }
+.card .v, .stat-cell .v, .res b, .exp-meta span:last-child { font-family: var(--font-number); font-variant-numeric: tabular-nums; }
+.site-foot { font-size: 12px; line-height: 1.8; }
+@media (max-width: 900px) { html, body { font-size: 14px; } .panel-head h2 { font-size: 16px; } .help-lead { font-size: 13px; } .help-list .i { font-size: 12.5px; } }
+
+/* 右栏固定宽度下，四格统计会让四位数字挤压；改为两列并保护数值边界。 */
+.side-summary .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.side-summary .stat-cell { min-width: 0; padding: 8px 9px; }
+.side-summary .stat-cell .v { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; letter-spacing: 0; }
+/* 经验数值已在上方显示，进度条只承担视觉进度。 */
+.expbar u, #h-exp-pct { display: none !important; }
+@media (max-width: 900px) {
+  .side-summary .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .side-summary .stat-cell { padding: 5px 4px; }
+  .side-summary .stat-cell .v { font-size: 13px; }
+}

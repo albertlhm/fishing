@@ -70,7 +70,7 @@
 
   // 专精（mastery.ts）
   const MASTERY_RARITIES = RARITY_ORDER.slice();
-  const MASTERY_BASE = { common: 2500, uncommon: 1500, fine: 750, rare: 300, epic: 75, legendary: 25, mythic: 10, exotic: 2, arcane: 1 };
+  const MASTERY_BASE = { common: 100, uncommon: 75, fine: 50, rare: 30, epic: 15, legendary: 8, mythic: 4, exotic: 2, arcane: 1 };
 
   // 签到（constants.ts DAILY_CHECKIN_REWARDS）
   const CHECKIN_REWARDS = [
@@ -408,6 +408,8 @@
       baits: {},
       // 全局自动补饵：开启后所有付费鱼饵用完都自动买 qty 个，不再切回基础饵
       baitAuto: { on: false, qty: 100 },
+      autoSell: { on: false, maxRarity: 'fine' },
+      activities: { day: '', bounty: 0, bountyDone: false, commissionBiome: '', commission: 0, commissionDone: false, week: '', seasonFish: 0, seasonDone: false, streak: 0, bestStreak: 0 },
       fish: {},
       codex: {},
       gear: [],
@@ -419,7 +421,7 @@
       casts: 0, totalFish: 0, totalGear: 0, totalChests: 0, totalRelicDrops: 0,
       checkin: { last: null, cycle: 1 },
       run: null,
-      history: { best: null },
+      history: { best: null, catches: [], offline: null, collectionReward: {} },
       // 任务 / 成就 / 天赋 / 泰坦鱼
       quests: {},
       ach: {},
@@ -602,6 +604,10 @@
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
         state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
+        state.autoSell = Object.assign({ on: false, maxRarity: 'fine' }, parsed.autoSell || {});
+        state.activities = Object.assign(newState().activities, parsed.activities || {});
+        state.history = Object.assign({ best: null, catches: [], offline: null, collectionReward: {} }, parsed.history || {});
+        state.history.catches = Array.isArray(state.history.catches) ? state.history.catches : []; state.history.collectionReward = state.history.collectionReward || {};
         state.tally = Object.assign(newTally(), parsed.tally || {});
         state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
         state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
@@ -655,10 +661,11 @@
   function effectiveStats() {
     const t = stats().total;
     const b = activeBuffs();
+    const setCount = Object.values(state.equipped).filter(Boolean).length;
     return {
-      strength: Math.floor(Math.max(0, t.strength) * (1 + b.strengthBp / 10000)),
-      intelligence: Math.floor(Math.max(0, t.intelligence)),
-      luck: Math.floor(Math.max(0, t.luck) * (1 + b.luckBp / 10000)),
+      strength: Math.floor(Math.max(0, t.strength + (setCount >= 4 ? 8 : 0)) * (1 + b.strengthBp / 10000)),
+      intelligence: Math.floor(Math.max(0, t.intelligence + (setCount >= 6 ? 8 : 0))),
+      luck: Math.floor(Math.max(0, t.luck + (setCount >= 2 ? 8 : 0)) * (1 + b.luckBp / 10000)),
       endurance: Math.floor(Math.max(0, t.endurance)),
     };
   }
@@ -909,6 +916,30 @@
       s.codex[f.id] = (s.codex[f.id] || 0) + r.quantity;
       s.totalFish += r.quantity;
       met.rarity[f.r] = (met.rarity[f.r] || 0) + r.quantity;
+      s.history.catches.unshift({ id: f.id, name: f.n, rarity: f.r, biomeId: f.b, qty: r.quantity, gold: r.gold, at: Date.now() });
+      s.history.catches = s.history.catches.slice(0, 60);
+      const auto = s.autoSell || {};
+      if (auto.on && RI(f.r) <= RI(auto.maxRarity || 'fine')) {
+        const sellGold = (r.unitSell || f.p) * r.quantity;
+        s.fish[f.id] = Math.max(0, s.fish[f.id] - r.quantity);
+        s.fishValue[f.id] = Math.max(0, s.fishValue[f.id] - sellGold);
+        s.gold += sellGold; t.npcSold += r.quantity; met.gold += sellGold;
+        r.gold += sellGold; r.autoSold = sellGold;
+      }
+      const all = fishByBiome.get(f.b) || [];
+      if (all.length && all.every(x => s.codex[x.id] > 0) && !s.history.collectionReward[f.b]) { s.history.collectionReward[f.b] = true; s.relics += 100; r.collectionReward = 100; }
+      const a = s.activities || (s.activities = newState().activities);
+      const dayKey = today(); const weekKey = weekStartInfo().key;
+      if (a.day !== dayKey) { a.day = dayKey; a.bounty = 0; a.bountyDone = false; }
+      if (a.week !== weekKey) { a.week = weekKey; a.seasonFish = 0; a.seasonDone = false; }
+      const bountyId = D.fish[hashSeed(dayKey) % D.fish.length].id;
+      if (f.id === bountyId && !a.bountyDone) { a.bounty += r.quantity; if (a.bounty >= 10) { a.bountyDone = true; s.relics += 40; r.bountyReward = 40; } }
+      if (a.commissionBiome !== f.b) { a.commissionBiome = f.b; a.commission = 0; a.commissionDone = false; }
+      if (!a.commissionDone) { a.commission += r.quantity; if (a.commission >= 100) { a.commissionDone = true; s.relics += 60; r.commissionReward = 60; } }
+      if (!a.seasonDone) { a.seasonFish += r.quantity; if (a.seasonFish >= 500) { a.seasonDone = true; s.fragments += 12; r.seasonReward = 12; } }
+      if (rand() < 0.008) { s.fragments += 1; r.bottleReward = 1; }
+      a.streak += 1; a.bestStreak = Math.max(a.bestStreak || 0, a.streak);
+      if (a.streak % 20 === 0) { s.gold += 1000; r.streakReward = 1000; }
       const m = addMasteryProgress(f, r.quantity);
       if (m) r.mastery = m;
       if (f.r === 'legendary') t.firstLegendary = 1;
@@ -924,6 +955,7 @@
       s.totalGear += 1;
       // 自动装备：槽位空且属性更好时提示（不自动替换，保留玩家决策）
     }
+    if (!r.fish) { const a = s.activities || (s.activities = newState().activities); a.streak = 0; }
     // 升级
     let ups = 0;
     while (s.level < MAX_LEVEL && s.exp >= LEVEL_EXP(s.level)) {
@@ -1829,6 +1861,7 @@
       state.fishValue = parsed.fishValue || {};
       state.shop = normalizeShop(parsed.shop);
       state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
+      state.autoSell = Object.assign({ on: false, maxRarity: 'fine' }, parsed.autoSell || {});
       save();
       return { ok: true, msg: '存档已导入。' };
     } catch (e) {
