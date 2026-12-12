@@ -1,0 +1,6 @@
+# 本地临时文件（截图 / 调试脚本不会入库）
+_v3_demo.html
+tools/_*.mjs
+.DS_Store
+Thumbs.db
+node_modules/

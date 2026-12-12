@@ -1,1 +1,20 @@
-{"name":"奥术摸鱼大师","short_name":"奥术摸鱼","start_url":"./","display":"standalone","background_color":"#071219","theme_color":"#071219","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{
+  "name": "奥术摸鱼大师 · 文字版",
+  "short_name": "奥术摸鱼",
+  "description": "纯文字钓鱼养成游戏：17 张水域、1122 种鱼、九级稀有度、装备与专精。本地存档，离线也能继续结算。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101B25",
+  "theme_color": "#101B25",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

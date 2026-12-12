@@ -3,11 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>奥术摸鱼大师 · 文字版 V3.2.5</title>
-<meta name="description" content="以文字重制的钓鱼养成游戏：17 张水域、1122 种鱼获、九级稀有度、装备、专精天赋、每日/每周/每月任务与 260 项成就。纯静态，本地存档。">
+<title>奥术摸鱼大师 · 文字版 V3.2.7</title>
+<meta name="description" content="以文字重制的钓鱼养成游戏：17 张水域、1122 种鱼获、九级稀有度、装备、专精天赋、每日/每周/每月任务与 260 项成就。纯静态，本地存档，可离线游玩。">
 <meta name="theme-color" content="#071219">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="奥术摸鱼">
+<meta name="mobile-web-app-capable" content="yes">
 <script>
 // 尽早应用主题与导航状态，避免首屏闪白 / 菜单跳动
 // 优先级：用户手动选择 > 系统偏好（prefers-color-scheme）> 深色
@@ -30,7 +35,7 @@ try {
 
 <noscript>
   <div class="noscript">
-    <h1>需要开启 JavaScript</h1>
+    <p class="noscript-title">需要开启 JavaScript</p>
     <p>《奥术摸鱼大师》是纯前端游戏，全部逻辑在浏览器里运行。请在浏览器设置中允许本站运行 JavaScript，然后刷新页面。</p>
     <p class="noscript-en">This game runs entirely in your browser. Please enable JavaScript and reload.</p>
   </div>
@@ -42,7 +47,7 @@ try {
     <div class="topbar-line">
       <div class="brand-wrap">
         <span class="logo-mark" aria-hidden="true">◈</span>
-        <span class="brand"><h1>奥术摸鱼大师</h1><small>ARCANE RELAX · V3.3</small></span>
+        <h1 class="brand"><b>奥术摸鱼大师</b><small>ARCANE RELAX · V3.2.7</small></h1>
         <span class="title-chip" id="h-title" hidden></span>
       </div>
       <div class="player-id compact">
@@ -50,8 +55,8 @@ try {
         <span class="player-name"><button class="player-name-btn" id="rename-btn" data-act="rename" title="修改玩家名称" aria-label="修改玩家名称"><b id="h-name">潮汐旅人</b><svg class="edit-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><em id="h-level">Lv.1</em></span>
       </div>
       <div class="exp-wrap compact">
-        <div class="exp-meta"><span>经验</span><span id="h-exp">0 / 129</span></div>
-        <div class="expbar"><i id="h-expbar"></i><u id="h-exp-pct">0%</u></div>
+        <div class="exp-meta"><span>经验</span><span><span id="h-exp">0 / 129</span><u id="h-exp-pct">0%</u></span></div>
+        <div class="expbar"><i id="h-expbar"></i></div>
       </div>
       <div class="resource-line compact">
         <div class="res res-gold"><span class="res-ico">◉</span><span class="res-k">金币</span><b id="h-gold">0</b></div>
@@ -62,10 +67,10 @@ try {
       </div>
       <div class="topbar-tools">
         <span class="clock" id="clock">00:00</span>
+        <button class="iconbtn" id="sound-btn" data-act="sound" title="提示音：关（点击开启）" aria-label="开启提示音" aria-pressed="false"></button>
+        <button class="iconbtn" id="export-btn" data-act="quickexport" title="导出存档（Ctrl+S）" aria-label="导出存档"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="m8 10.5 4 4 4-4"/><path d="M4 17.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/></svg></button>
         <button class="iconbtn" id="help-btn" data-act="tab" data-id="more" data-help="1" title="怎么玩" aria-label="怎么玩"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.6 2.3c-.7.4-1.2 1-1.2 1.9"/><path d="M12 17.2h.01"/></svg></button>
         <button class="iconbtn" id="theme-btn" data-act="theme" title="切换明暗主题" aria-label="切换明暗主题"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
-        <button class="iconbtn" data-act="sound" title="声音：关闭" aria-label="切换声音">♬</button>
-        <button class="iconbtn" data-act="export" title="导出存档（Ctrl+S）" aria-label="导出存档">⇩</button>
         <button class="iconbtn menu-btn" id="menu-btn" data-act="menu" title="打开菜单" aria-label="打开菜单"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>
     </div>
@@ -122,6 +127,13 @@ try {
 <script src="engine.js"></script>
 <script src="ui.js"></script>
 <script src="fx.js"></script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+<script>
+// 注册 Service Worker：装到桌面 / 断网也能打开（file:// 下会自动跳过）
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 注册失败不影响游戏 */ });
+  });
+}
+</script>
 </body>
 </html>

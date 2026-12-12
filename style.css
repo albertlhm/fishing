@@ -20,8 +20,8 @@
   --line-strong: #275260;
   --ink: #e6f3f4;
   --ink-strong: #ffffff;
-  --dim: #93aeb7;
-  --faint: #68848e;
+  --dim: #a9c5ce;
+  --faint: #8babb5;
   --accent: #2fc9b0;
   --accent-2: #56dec6;
   --accent-ink: #04231e;
@@ -39,7 +39,8 @@
   --glow: rgba(47, 201, 176, 0.35);
   --radius: 10px;
   --radius-sm: 6px;
-  --mono: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* 拉丁字母与数字优先用 Segoe UI（小字号下比中文黑体清晰），中文回退到雅黑 / 苹方 */
+  --mono: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
   --common: #9fb2bb;
   --uncommon: #8bd94f;
   --fine: #64b5ff;
@@ -67,8 +68,8 @@
   --line-strong: #a8cbd2;
   --ink: #16313a;
   --ink-strong: #0a2229;
-  --dim: #54727c;
-  --faint: #7d969e;
+  --dim: #486a74;
+  --faint: #5f7d86;
   --accent: #0b7d6a;
   --accent-2: #08745f;
   --accent-ink: #ffffff;
@@ -133,7 +134,7 @@ button { -webkit-appearance: none; appearance: none; }
   z-index: 1;
   display: grid;
   grid-template-columns: 214px minmax(0, 1fr) 318px;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0;
   height: 100dvh;
   max-width: 1680px;
@@ -185,7 +186,7 @@ html.nav-collapsed .app { grid-template-columns: 64px minmax(0, 1fr) 318px; }
   box-shadow: 0 0 16px var(--glow), inset 0 0 10px rgba(255, 255, 255, .03);
 }
 
-.brand { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.brand { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; margin: 0; font-weight: 400; }
 .brand b { color: var(--ink-strong); font-size: 15px; letter-spacing: .06em; white-space: nowrap; }
 .brand small { color: var(--faint); font-size: 9px; letter-spacing: .16em; margin-top: 3px; white-space: nowrap; }
 
@@ -263,16 +264,13 @@ html.nav-collapsed .app { grid-template-columns: 64px minmax(0, 1fr) 318px; }
   box-shadow: 0 0 12px var(--glow);
   transition: width .35s ease;
 }
-.expbar u {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 9px;
+/* V3.2.6：百分比移到 meta 行右侧，不再叠在 6px 高的条上被裁切 */
+.exp-meta u {
+  margin-left: 5px;
+  font-size: 9.5px;
   font-style: normal;
   text-decoration: none;
-  color: var(--ink-strong);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+  color: var(--accent-teal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1253,7 +1251,7 @@ textarea:focus { outline: 1px solid var(--accent-line); }
   .title-chip { max-width: 72px; font-size: 9.5px; }
   .res-k { display: none; }
   .res { padding: 3px 7px; }
-  .expbar u { display: none; }
+  .exp-meta u { display: none; }
   .weather-grid { grid-template-columns: 1fr; }
   .run-control { gap: 8px; }
   .run-control .btn { flex: 1 1 100%; }
@@ -1283,7 +1281,7 @@ html.nav-collapsed .app { grid-template-columns: 52px minmax(0, 1fr) var(--side-
 .exp-wrap.compact { flex: 0 0 142px; width: 142px; max-width: 142px; }
 .exp-meta { font-size: 9px; margin-bottom: 1px; }
 .expbar { height: 5px; }
-.expbar u { font-size: 8px; right: 4px; }
+.exp-meta u { font-size: 8.5px; }
 .resource-line.compact { margin: 0 0 0 auto; flex-wrap: nowrap; gap: 5px; }
 .res { min-height: 22px; padding: 2px 7px; gap: 4px; }
 .res-k { font-size: 9px; }
@@ -1475,7 +1473,7 @@ html.nav-collapsed .app { grid-template-columns: 58px minmax(0, 1fr) var(--side-
 .exp-wrap.compact { flex: 0 0 180px; width: 180px; max-width: 180px; }
 .exp-meta { font-size: 10.5px; margin-bottom: 3px; }
 .expbar { height: 7px; }
-.expbar u { font-size: 9px; right: 6px; }
+.exp-meta u { font-size: 9px; }
 .res { min-height: 28px; padding: 4px 9px; gap: 6px; }
 .res-k { font-size: 10.5px; }
 .res b { font-size: 13px; }
@@ -1746,7 +1744,7 @@ body::before { display: none; }
 .exp-meta { color: var(--faint); font-size: 10.5px; }
 .expbar { height: 6px; border-color: var(--line-soft); background: var(--track); }
 .expbar i { background: var(--accent); box-shadow: none; transition: width .25s ease; }
-.expbar u { color: var(--ink); font-size: 9px; text-shadow: none; }
+.exp-meta u { color: var(--accent-teal); font-size: 9.5px; }
 .resource-line.compact { gap: 4px; }
 .res {
   min-height: 26px;
@@ -2557,7 +2555,7 @@ body { font-size: 14.5px; line-height: 1.55; }
   font-family: var(--font-ui);
   line-height: 1.7;
 }
-.noscript h1 { margin: 0 0 10px; font-size: 20px; }
+.noscript .noscript-title { margin: 0 0 10px; color: var(--text-primary); font-size: 20px; font-weight: 650; }
 .noscript p { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; }
 .noscript .noscript-en { color: var(--text-muted); font-size: 12.5px; }
 /* JS 未执行时隐藏空壳界面，只留提示；js-ready 由 index.html 末尾的脚本加上 */
@@ -2591,27 +2589,19 @@ body:not(.js-ready) .app { display: none; }
 }
 .help-panel .help-list a:hover { color: var(--accent-gold); }
 
-/* ---------- 4. 页脚署名与外链 ---------- */
+/* ---------- 4. 页脚署名与外链（V3.2.6：统一通栏放内容区最下方） ---------- */
 .site-foot {
-  padding: 12px 16px 18px;
+  grid-column: 1 / -1;
+  grid-row: 3;
+  padding: 10px 16px 14px;
   border-top: 1px solid var(--line);
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: 11.5px;
+  line-height: 1.7;
   text-align: center;
 }
-.brand h1 { display:inline; margin:0; font:inherit; font-weight:700; }
-.bag-tools { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 10px; }
-.bag-tools input, .bag-tools select { min-height:32px; padding:0 9px; border:1px solid var(--line-strong); border-radius:7px; color:var(--ink); background:var(--panel-2); }
-.pick { display:flex; align-items:center; padding:0 5px; }
-.codex-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px; margin-top:12px; }
-.codex-fish { min-height:86px; padding:10px; border:1px solid var(--line); border-radius:9px; background:var(--panel-2); display:flex; flex-direction:column; gap:4px; }
-.codex-fish span { color:var(--dim); font-size:12px; line-height:1.4; }.codex-fish em { color:var(--faint); font-size:10px; font-style:normal; }.codex-fish.unknown { filter:grayscale(1); opacity:.72; }
-/* 桌面：页脚压在第三列底部，不参与 grid 行高分配（否则会把滚动区挤扁） */
-@media (min-width: 901px) {
-  .site-foot { grid-column: 2 / 4; grid-row: 3; align-self: end; padding: 10px 12px 14px; font-size: 11px; }
-}
-.site-foot p { margin: 0 0 4px; }
+.site-foot p { margin: 0 0 3px; }
+.site-foot p:last-child { margin-bottom: 0; }
 .site-foot a {
   color: var(--accent-teal);
   text-decoration: none;
@@ -2697,33 +2687,345 @@ body:not(.js-ready) .app { display: none; }
   .help-lead { font-size: 12px; padding: 9px 10px; }
 }
 
-/* V3.3：中文正文、数值与说明文字采用独立层级，提升长文阅读性。 */
-:root { --font-ui: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif; --font-number: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-html, body { font-family: var(--font-ui); font-size: 14.5px; line-height: 1.62; text-rendering: optimizeLegibility; }
-.brand h1, .brand b { color: var(--ink-strong); font-size: 15px; font-weight: 700; letter-spacing: .025em; }
-.brand small { font-size: 9.5px; letter-spacing: .11em; }
-.panel-head h2 { font-size: 18px; font-weight: 700; letter-spacing: .01em; }
-.panel-head .hint, .note { font-size: 12px; line-height: 1.65; }
-.help-lead { font-size: 14px; line-height: 1.75; }
-.help-list { gap: 5px; }
-.help-list .h { margin-top: 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
-.help-list .i { font-size: 13px; line-height: 1.65; }
-.help-list .i b { font-weight: 700; }
-.row .name, .qdesc, .aname, .tname { font-size: 13px; }
-.row .meta, .adesc, .tdesc, .mrow .top .tgt { font-size: 11.5px; line-height: 1.5; }
-.card .k, .stat-cell .k { font-size: 11px; }
-.card .v, .stat-cell .v, .res b, .exp-meta span:last-child { font-family: var(--font-number); font-variant-numeric: tabular-nums; }
-.site-foot { font-size: 12px; line-height: 1.8; }
-@media (max-width: 900px) { html, body { font-size: 14px; } .panel-head h2 { font-size: 16px; } .help-lead { font-size: 13px; } .help-list .i { font-size: 12.5px; } }
+/* ===================================================================
+   V3.2.6 · 图鉴鱼列表 / 鱼篓工具条 / 右键菜单 / 统计图表 / 收杆小结
+   =================================================================== */
 
-/* 右栏固定宽度下，四格统计会让四位数字挤压；改为两列并保护数值边界。 */
-.side-summary .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.side-summary .stat-cell { min-width: 0; padding: 8px 9px; }
-.side-summary .stat-cell .v { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; letter-spacing: 0; }
-/* 经验数值已在上方显示，进度条只承担视觉进度。 */
-.expbar u, #h-exp-pct { display: none !important; }
-@media (max-width: 900px) {
-  .side-summary .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .side-summary .stat-cell { padding: 5px 4px; }
-  .side-summary .stat-cell .v { font-size: 13px; }
+/* ---------- 图鉴：鱼种列表 ---------- */
+.dex-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.dex-search,
+.bag-search {
+  flex: 1 1 auto; min-width: 0;
+  height: 34px; padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: 9px;
+  background: var(--panel-2); color: var(--text-primary);
+  font-family: var(--font-ui); font-size: 13px;
 }
+.dex-search::placeholder,
+.bag-search::placeholder { color: var(--text-subtle); }
+.dex-search:focus,
+.bag-search:focus { outline: none; border-color: var(--accent-teal); }
+
+.dex-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.dex-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 7px; }
+.dex-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2);
+}
+.dex-item .dex-tag { align-self: flex-start; font-size: 10px; letter-spacing: .02em; }
+.dex-item .dex-name { color: var(--text-primary); font-size: 13.5px; font-weight: 600; }
+.dex-item .dex-desc { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.dex-item .dex-meta { color: var(--text-subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
+/* 没钓到的鱼：整体压暗做剪影，但文字仍要看得清 */
+.dex-item.locked { border-style: dashed; border-color: var(--line); background: transparent; }
+.dex-item.locked .dex-tag { color: var(--text-subtle); }
+.dex-item.locked .dex-name { color: var(--text-subtle); letter-spacing: .18em; }
+.dex-item.locked .dex-desc { color: var(--text-subtle); font-style: italic; }
+.dex-item.locked .dex-meta { color: var(--text-subtle); }
+
+/* ---------- 鱼篓：工具条 / 多选 ---------- */
+.bag-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 10px;
+}
+.bag-tools .bag-search { flex: 0 1 240px; min-width: 150px; }
+.bag-sorts { display: flex; gap: 5px; flex-wrap: wrap; }
+.bag-selbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 10px; padding: 8px 10px;
+  border: 1px solid var(--accent-line); border-radius: 9px;
+  background: var(--accent-soft);
+}
+.bag-selbar .note { flex: 1 1 auto; }
+.bag-row .pick { flex: none; display: flex; align-items: center; padding-right: 2px; }
+.bag-row .pick input {
+  width: 16px; height: 16px; accent-color: var(--accent-teal); cursor: pointer;
+}
+.bag-row.picked { border-color: var(--accent-line); background: var(--accent-soft); }
+.bag-tip { margin: 8px 0 0; }
+
+/* ---------- 右键菜单 ---------- */
+.ctx-menu {
+  position: fixed; z-index: 120;
+  min-width: 168px; padding: 5px;
+  border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--panel-3); box-shadow: 0 12px 32px rgba(0, 0, 0, .42);
+  font-family: var(--font-ui);
+}
+.ctx-menu .ctx-title {
+  padding: 6px 9px 7px; margin-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-primary); font-size: 12.5px; font-weight: 600;
+}
+.ctx-menu .ctx-title span { font-weight: 400; font-size: 11px; margin-left: 4px; }
+.ctx-menu button {
+  display: block; width: 100%; padding: 7px 9px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-secondary); font-family: var(--font-ui); font-size: 12.5px;
+  text-align: left; cursor: pointer;
+}
+.ctx-menu button:hover { background: var(--accent-soft); color: var(--accent-teal); }
+
+/* ---------- 统计：分布条 ---------- */
+.stats-cards { margin-bottom: 12px; }
+.dist-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+.dist-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.dist-row .dist-k { color: var(--text-secondary); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dist-row .dist-bar {
+  position: relative; height: 7px; border-radius: 5px; background: var(--panel-3); overflow: hidden;
+}
+.dist-row .dist-bar i {
+  position: absolute; inset: 0 auto 0 0; display: block;
+  border-radius: 5px; background: var(--accent-teal); transition: width .3s ease;
+}
+.dist-row .dist-bar i.r-common { background: #9AAEB8; }
+.dist-row .dist-bar i.r-uncommon { background: #57C08A; }
+.dist-row .dist-bar i.r-fine { background: #4E9FE0; }
+.dist-row .dist-bar i.r-rare { background: #7B84E8; }
+.dist-row .dist-bar i.r-epic { background: #B672E8; }
+.dist-row .dist-bar i.r-legendary { background: #E3BD69; }
+.dist-row .dist-bar i.r-mythic { background: #EE8A5C; }
+.dist-row .dist-bar i.r-exotic { background: #6FE3E0; }
+.dist-row .dist-bar i.r-arcane { background: #D6A6F5; }
+.dist-row .dist-v { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- 收杆小结卡片 ---------- */
+.summary-card { width: min(420px, 100%); }
+.sum-rows { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 14px; }
+.sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sum-row .k { color: var(--text-muted); font-size: 12.5px; }
+.sum-row .v { color: var(--text-primary); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- 顶栏声音 / 导出按钮 ---------- */
+#sound-btn.on { color: var(--accent-teal); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* ---------- 手机端：工具条与列表 ---------- */
+@media (max-width: 900px) {
+  .dex-list { grid-template-columns: 1fr; }
+  .bag-tools .bag-search { flex: 1 1 100%; }
+  .bag-sorts { flex: 1 1 auto; }
+  .dist-row { grid-template-columns: 78px minmax(0, 1fr) auto; gap: 6px; }
+  .dist-row .dist-v { font-size: 11px; }
+  /* 悬浮钓鱼按钮不要盖住页脚 */
+  body.hasfab .site-foot { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* 属性条的 <em> 只是语义标签，保持原来的普通字重与不倾斜 */
+.fish-attrs-line em { font-style: normal; }
+
+/* 手机端顶栏空间有限：帮助入口已由底部「更多」承担，这里收起，保留声音 / 导出 / 主题 / 菜单 */
+@media (max-width: 900px) {
+  #help-btn { display: none; }
+  .topbar-tools { gap: 5px; }
+}
+@media (max-width: 420px) {
+  #sound-btn { display: none; }
+}
+
+/* 专精：被「领先 3 级」限制时的提示态 */
+.mrow.capped .mbar i { background: var(--text-subtle); }
+.mrow .state.cap { color: var(--text-subtle); font-size: 11.5px; }
+
+/* ===================================================================
+   V3.2.7 · 鱼形徽章 / 专精追踪 / 每日任务 / 收藏奖励 / 自动出售 /
+            传奇鱼获 / 离线结算卡
+   =================================================================== */
+
+/* 语义变量别名：早期版本用过 --text-* / --accent-teal 这套命名，
+   这里统一映射到实际存在的变量，避免 var() 解析失败导致颜色被继承掉。 */
+:root {
+  --text-primary: var(--ink);
+  --text-secondary: var(--dim);
+  --text-muted: var(--dim);
+  --text-subtle: var(--faint);
+  --accent-teal: var(--accent);
+  --font-ui: var(--mono);
+}
+
+/* ---------- 程序化鱼形徽章 ---------- */
+.fish-art { display: block; flex: none; width: 40px; height: 40px; }
+.fish-art .fa-fill { fill: currentColor; fill-opacity: .13; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.fish-art .fa-fin { fill: currentColor; fill-opacity: .30; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
+.fish-art .fa-line { fill: none; stroke: currentColor; stroke-width: 1.1; opacity: .62; }
+.fish-art .fa-eye { fill: currentColor; }
+.fish-art .fa-spot { fill: currentColor; opacity: .5; }
+.fish-art.dex-art { width: 42px; height: 42px; margin-top: 2px; }
+.fish-art.bag-art { width: 30px; height: 30px; }
+.fish-art.latest-art { width: 42px; height: 42px; }
+.fish-art.legend-art { width: 26px; height: 26px; }
+.fish-art.dq-art { width: 46px; height: 46px; }
+/* 未发现的鱼：整体压成灰阶剪影，只留轮廓 */
+.fish-art.locked { color: var(--faint); }
+.fish-art.locked .fa-fill { fill-opacity: .07; stroke-dasharray: 3 2.5; }
+.fish-art.locked .fa-fin { fill-opacity: .10; }
+.fish-art.locked .fa-spot,
+.fish-art.locked .fa-eye { opacity: .35; }
+
+/* ---------- 图鉴卡片：图标 + 文字两栏 ---------- */
+.dex-item { flex-direction: row; align-items: flex-start; gap: 10px; }
+.dex-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+
+/* ---------- 鱼篓行：图标嵌在 main 里，不动原有的 flex 结构 ---------- */
+.bag-main { display: flex; align-items: center; gap: 8px; }
+.bag-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+
+/* ---------- 最新鱼获：图标与名字同一行 ---------- */
+.latest-head { display: flex; align-items: center; gap: 9px; margin-top: 6px; }
+.latest-head .latest-name { margin-top: 0; min-width: 0; }
+
+/* ---------- 钓获日志里的对比徽章 ---------- */
+.bdg {
+  flex: none; padding: 1px 5px; border-radius: 4px;
+  font-size: 9.5px; line-height: 1.5; white-space: nowrap;
+  border: 1px solid var(--line-strong); color: var(--dim);
+}
+.bdg.first { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.bdg.qty { border-color: rgba(244, 201, 93, .5); background: var(--gold-soft); color: var(--gold); }
+.bdg.unit { border-color: rgba(127, 215, 242, .45); background: rgba(127, 215, 242, .1); color: var(--relic); }
+.bdg.sold { border-style: dashed; color: var(--faint); }
+
+/* ---------- 专精追踪（钓鱼页） ---------- */
+.track-panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.track-panel > summary small { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tk-daily {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 4px 0 12px; padding: 9px 11px;
+  border: 1px solid var(--accent-line); border-radius: 9px;
+  background: var(--accent-soft);
+}
+.tk-daily.done { border-color: var(--line-strong); background: var(--panel-2); }
+.tk-dk { flex: none; font-size: 10.5px; letter-spacing: .04em; color: var(--accent); }
+.tk-daily.done .tk-dk { color: var(--faint); }
+.tk-dn { font-size: 13px; font-weight: 600; }
+.tk-dm { font-size: 11px; color: var(--dim); }
+.tk-dbar { flex: 1 1 90px; min-width: 70px; height: 6px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.tk-dbar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .3s ease; }
+.tk-dp { font-size: 11.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tk-dr { font-size: 11px; color: var(--faint); margin-left: auto; }
+.tk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.tk-cell { padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.tk-cell.capped { opacity: .72; }
+.tk-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.tk-r { font-size: 11.5px; font-weight: 600; }
+.tk-lv { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.tk-bar { height: 4px; margin: 5px 0 4px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.tk-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s ease; }
+.tk-bar i.r-common { background: var(--common); }
+.tk-bar i.r-uncommon { background: var(--uncommon); }
+.tk-bar i.r-fine { background: var(--fine); }
+.tk-bar i.r-rare { background: var(--rare); }
+.tk-bar i.r-epic { background: var(--epic); }
+.tk-bar i.r-legendary { background: var(--legendary); }
+.tk-bar i.r-mythic { background: var(--mythic); }
+.tk-bar i.r-exotic { background: var(--exotic); }
+.tk-bar i.r-arcane { background: var(--arcane); }
+.tk-tgt { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--dim); }
+.tk-tgt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-tgt em { flex: none; font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- 每日专精任务卡（任务页） ---------- */
+.dq-panel.done { border-color: var(--line-strong); }
+.dq-main { display: flex; align-items: center; gap: 12px; }
+.dq-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.dq-name { font-size: 15px; font-weight: 600; }
+.dq-meta { font-size: 11.5px; color: var(--dim); }
+.dq-meta b { color: var(--accent); }
+.dq-num { flex: none; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dq-bar { height: 6px; margin-top: 10px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.dq-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+.dq-panel.done .dq-bar i { background: var(--good); }
+
+/* ---------- 收藏奖励 ---------- */
+.coll-list { display: flex; flex-direction: column; gap: 7px; }
+.coll-row { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.coll-row.done { border-color: var(--accent-line); background: var(--accent-soft); }
+.coll-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.coll-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.coll-bar { height: 5px; margin: 6px 0 5px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.coll-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s ease; }
+.coll-row.done .coll-bar i { background: var(--good); }
+.coll-reward { font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+/* ---------- 自动出售设置条 ---------- */
+.autosell-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-bottom: 10px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2);
+}
+.autosell-bar .as-label { flex: none; font-size: 11.5px; color: var(--dim); }
+.autosell-bar .as-opts { display: flex; gap: 5px; flex-wrap: wrap; }
+.autosell-bar .as-note { flex: 1 1 200px; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+/* ---------- 传奇鱼获 ---------- */
+.legend-list { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow-y: auto; }
+.legend-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 9px; border: 1px solid var(--line-soft); border-radius: 7px;
+  background: var(--panel-2);
+}
+.legend-row .lg-name { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend-row .lg-tag { flex: none; font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .85; }
+.legend-row .lg-meta { flex: none; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.legend-row .lg-time { flex: none; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- 离线结算卡 ---------- */
+.offline-card { border-color: var(--accent-line); }
+.off-lead { margin: 0 0 12px; font-size: 12px; color: var(--dim); line-height: 1.6; }
+
+/* ---------- 手机端 ---------- */
+@media (max-width: 900px) {
+  .tk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tk-dr { margin-left: 0; flex: 1 1 100%; }
+  .legend-row { flex-wrap: wrap; }
+  .legend-row .lg-meta { flex: 1 1 100%; }
+  .legend-row .lg-time { margin-left: auto; }
+  .dq-main { gap: 9px; }
+  .fish-art.dex-art { width: 38px; height: 38px; }
+}
+@media (max-width: 480px) {
+  .tk-grid { grid-template-columns: 1fr; }
+  .autosell-bar .as-note { flex: 1 1 100%; }
+  .fish-art.bag-art { width: 26px; height: 26px; }
+  .dq-num { font-size: 13px; }
+}
+
+/* ===================================================================
+   V3.2.7 字体清晰度：小字提亮 + 桌面端小幅放大，不改整体布局尺寸
+   =================================================================== */
+html, body { text-rendering: optimizeLegibility; }
+
+/* 次级文字统一加重一档，深色底上不再发虚 */
+.note, .hint, .faint,
+.dist-row .dist-v, .row .meta, .stat-cell .k, .card .k { font-weight: 500; }
+
+/* 手机端沿用紧凑排版，只在桌面端抬高常见最小字号 */
+@media (min-width: 901px) {
+  .brand small { font-size: 10px; }
+  .nav-group { font-size: 10.5px; }
+  .tab .label { font-size: 12.5px; }
+  .exp-meta,
+  .res-k,
+  .mini-card .k,
+  .gear-box .k,
+  .weather-cell .k,
+  .card .k,
+  .stat-cell .k { font-size: 11.5px; }
+  .panel-head .hint,
+  .note,
+  .faint,
+  .latest-tag,
+  .latest-meta,
+  .row .meta { font-size: 12px; }
+  .dist-row .dist-k { font-size: 12.5px; }
+  .dist-row .dist-v { font-size: 12px; }
+  .row .name { font-size: 13px; }
+  .catch { font-size: 12px; }
+}
+
+/* 鱼形徽章再放大一点，小尺寸下也能看出鱼的样子 */
+.fish-art.bag-art { width: 34px; height: 34px; }
+.fish-art.legend-art { width: 29px; height: 29px; }
+/* 追踪面板的目标鱼的进度条不必占满整行 */
+.tk-dbar { flex: 0 1 160px; }

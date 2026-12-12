@@ -39,20 +39,95 @@
   const RI = (r) => A.RARITY_ORDER.indexOf(r);
   const pct = (a, b) => (b > 0 ? Math.min(100, (a / b) * 100) : 0);
 
+  // ---------- 程序化鱼形徽章 ----------
+  // 1122 种鱼不可能配 1122 张照片（体积、版权、离线都不允许），所以按鱼 id 做哈希，
+  // 生成一条「只属于这条鱼」的 SVG 剪影：体型、尾鳍开角、背鳍高度、花纹数量都由哈希决定，
+  // 颜色由稀有度决定。同一 id 每次渲染完全一致，不加载任何图片，断网也能看。
+  function hashStr(str) {
+    const text = String(str);
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function fishArt(f, cls) {
+    let seed = hashStr((f && f.id) || 'arcane');
+    const next = (n) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % n;
+    };
+    const cx = 25;
+    const cy = 24;
+    const rx = 11 + next(5);          // 11~15：身体半长
+    const ry = 6 + next(5);           // 6~10：身体半高
+    const tail = 6 + next(5);         // 6~10：尾鳍长度
+    const dorsal = 3 + next(6);       // 3~8：背鳍高度
+    const eyeR = (1.3 + next(3) * 0.2).toFixed(1);
+    const spots = next(4);
+    const headX = (cx + rx * 0.62).toFixed(1);
+    const eyeY = (cy - ry * 0.28).toFixed(1);
+    const body = `M${cx - rx},${cy} C${cx - rx},${cy - ry} ${(cx + rx * 0.35).toFixed(1)},${cy - ry} ${cx + rx},${cy} ` +
+      `C${(cx + rx * 0.35).toFixed(1)},${cy + ry} ${cx - rx},${cy + ry} ${cx - rx},${cy} Z`;
+    const tailPath = `M${cx - rx + 2},${cy} L${(cx - rx - tail).toFixed(1)},${(cy - tail * 0.85).toFixed(1)} ` +
+      `L${(cx - rx - tail * 0.5).toFixed(1)},${cy} L${(cx - rx - tail).toFixed(1)},${(cy + tail * 0.85).toFixed(1)} Z`;
+    const dorsalPath = `M${(cx - rx * 0.45).toFixed(1)},${(cy - ry * 0.78).toFixed(1)} ` +
+      `Q${(cx - rx * 0.15).toFixed(1)},${cy - ry - dorsal} ${(cx + rx * 0.3).toFixed(1)},${(cy - ry * 0.68).toFixed(1)} Z`;
+    const pelvicPath = `M${(cx - rx * 0.05).toFixed(1)},${(cy + ry * 0.78).toFixed(1)} ` +
+      `Q${(cx + rx * 0.12).toFixed(1)},${cy + ry + dorsal * 0.55} ${(cx + rx * 0.38).toFixed(1)},${(cy + ry * 0.62).toFixed(1)} Z`;
+    const gill = `M${(cx + rx * 0.42).toFixed(1)},${(cy - ry * 0.6).toFixed(1)} ` +
+      `Q${(cx + rx * 0.26).toFixed(1)},${cy} ${(cx + rx * 0.42).toFixed(1)},${(cy + ry * 0.6).toFixed(1)}`;
+    let dots = '';
+    for (let i = 0; i < spots; i += 1) {
+      const dx = (cx - rx * 0.5 + (rx * 1.1 * (i + 1)) / (spots + 1)).toFixed(1);
+      const dy = (cy + (i % 2 === 0 ? -1 : 1) * ry * 0.32).toFixed(1);
+      dots += `<circle class="fa-spot" cx="${dx}" cy="${dy}" r="1.1"/>`;
+    }
+    const rarity = (f && f.r) || 'common';
+    return `<svg class="fish-art r-${rarity}${cls ? ' ' + cls : ''}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">` +
+      `<path class="fa-fin" d="${tailPath}"/>` +
+      `<path class="fa-fin" d="${dorsalPath}"/>` +
+      `<path class="fa-fin" d="${pelvicPath}"/>` +
+      `<path class="fa-fill" d="${body}"/>` +
+      `<path class="fa-line" d="${gill}"/>` +
+      `<circle class="fa-eye" cx="${headX}" cy="${eyeY}" r="${eyeR}"/>` +
+      dots +
+      '</svg>';
+  }
+
+  // 时间戳 → 「2026-12-12 10:43」，传奇鱼获列表用
+  function when(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
   // ---------- 视图状态 ----------
   const view = {
     tab: 'fish', codexBiome: null, confirmReset: false,
     questPeriod: 'daily', achCat: 'all', achOnlyClaimable: false,
     shopQty: { relic: 1, fragment: 1, frag: 1 },
-    bagSort: 'rarity', bagSearch: '', bagSelected: {}, codexRarity: 'all',
     drawerOpen: false,
+    // V3.2.6：图鉴 / 鱼篓的筛选、排序与多选状态
+    codexRarity: 'all',
+    codexQuery: '',
+    codexLimit: 60,
+    bagSort: 'rarity',
+    bagQuery: '',
+    bagLimit: 60,
+    bagSel: new Set(),
+    bagMulti: false,
+    // V3.2.7：清空传奇鱼获的二次确认
+    confirmLegend: false,
   };
   const feedBuffer = [];       // {type:'catch',r} | {type:'sys',text,cls}
   let latestItem = null;
   let fishDom = null;
   let sideDom = null;
   let toastTimer = null;
-  let titleFlashUntil = 0;
 
   function toast(msg, ok = true) {
     toastEl.textContent = msg;
@@ -235,8 +310,8 @@
 
     const titleEl = $('h-title');
     if (titleEl) {
-      const t = s.title ? A.TITLE_BY_ID.get(s.title) : null;
-      if (t) { titleEl.textContent = t.name; titleEl.hidden = false; }
+      const tn = s.title ? A.titleName(s.title) : null;
+      if (tn) { titleEl.textContent = tn; titleEl.hidden = false; }
       else { titleEl.hidden = true; }
     }
 
@@ -267,6 +342,10 @@
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    // V3.2.6：提示音开关 / 存档导出
+    soundOn: '<path d="M4 9.5h3L12 5v14l-5-4.5H4Z"/><path d="M16 8.6a4.6 4.6 0 0 1 0 6.8"/><path d="M18.7 6a8.2 8.2 0 0 1 0 12"/>',
+    soundOff: '<path d="M4 9.5h3L12 5v14l-5-4.5H4Z"/><path d="m16.5 9.5 4 5M20.5 9.5l-4 5"/>',
+    download: '<path d="M12 3v11"/><path d="m8 10.5 4 4 4-4"/><path d="M4 17.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/>',
   };
   function ic(name) {
     return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -412,6 +491,13 @@
   }
 
   // ---------- 钓获记录 ----------
+  const BADGE_LABEL = { first: '首见', qty: '最多', unit: '高价' };
+  function badgeHtml(r) {
+    let out = '';
+    for (const b of r.badges || []) out += `<span class="bdg ${b}" title="${b === 'first' ? '这个鱼种第一次钓到' : b === 'qty' ? '该鱼种单次钓到的最多条数' : '该鱼种单条卖价的新高'}">${BADGE_LABEL[b] || b}</span>`;
+    if (r.autoSold) out += '<span class="bdg sold" title="按自动出售规则直接折算成金币">自动卖</span>';
+    return out;
+  }
   function catchHtml(r) {
     const rc = 'r-' + r.rarity;
     const bc = 'b-' + r.rarity;
@@ -423,6 +509,7 @@
         `<span class="q">×${num(r.quantity)}</span>` +
         `<span class="g">+${num(r.gold)}</span>` +
         `<span class="x">+${num(r.exp)}<u>经验</u></span>` +
+        badgeHtml(r) +
         (r.forcedPity ? '<span class="note">保底</span>' : '') + '</div>';
     }
     if (r.kind === 'relic') {
@@ -473,25 +560,41 @@
   function pushResults(results) {
     let ups = 0;
     const mastery = [];
+    let best = null;
     for (const r of results) {
       pushFeed({ type: 'catch', r });
-      if (r.autoSold) pushFeed({ type: 'sys', text: '自动出售 ' + r.fish.n + '，获得 ' + num(r.autoSold) + ' 金', cls: 'good' });
-      if (r.collectionReward) pushFeed({ type: 'sys', text: '图鉴集齐！获得 ' + num(r.collectionReward) + ' 遗物', cls: 'good' });
-      if (r.bountyReward) pushFeed({ type: 'sys', text: '每日悬赏完成！遗物 +' + num(r.bountyReward), cls: 'good' });
-      if (r.commissionReward) pushFeed({ type: 'sys', text: '水域委托完成！遗物 +' + num(r.commissionReward), cls: 'good' });
-      if (r.seasonReward) pushFeed({ type: 'sys', text: '本周主题完成！碎片 +' + num(r.seasonReward), cls: 'good' });
-      if (r.bottleReward) pushFeed({ type: 'sys', text: '漂流瓶：发现潮汐碎片 +' + num(r.bottleReward), cls: 'good' });
-      if (r.streakReward) pushFeed({ type: 'sys', text: '连钓奖励 +' + num(r.streakReward) + ' 金', cls: 'good' });
       if (r.levelUps) ups += r.levelUps;
       if (r.mastery) mastery.push(r.mastery);
-      if (r.kind === 'fish' && RI(r.rarity) >= 6) { flashTitle(r.fish.n); playRare(); }
+      // 神话（6）及以上：提示音 + 标题闪烁，挂后台也能注意到
+      if (RI(r.rarity) >= 6 && (!best || RI(r.rarity) > RI(best.rarity))) best = r;
       if (RI(r.rarity) >= 5 && view.tab !== 'fish') {
         const nm = r.kind === 'fish' ? r.fish.n : r.kind === 'gear' ? r.gear.name : '遗物';
         toast(`★ ${RN(r.rarity)}　${nm}`, true);
       }
     }
+    if (best) {
+      const nm = best.kind === 'fish' ? best.fish.n : best.kind === 'gear' ? best.gear.name : '遗物';
+      flashTitle(nm, RN(best.rarity));
+      playChime(RI(best.rarity) >= 7 ? 'mythic' : 'rare');
+    }
     if (ups) pushFeed({ type: 'sys', text: `▲ 升级！Lv.${num(A.state.level)}，属性点 +${num(ups * 3)}`, cls: 'good' });
     for (const m of mastery) pushFeed({ type: 'sys', text: `专精 · ${RN(m.rarity)} 升至 Lv${m.lv}`, cls: 'good' });
+    // V3.2.7：每日专精任务完成 / 集齐某图全部鱼种
+    const doneDaily = results.find((r) => r.dailyQuest);
+    if (doneDaily) {
+      pushFeed({ type: 'sys', text: `每日专精完成 · ${doneDaily.dailyQuest.name}，专精点 +${doneDaily.dailyQuest.points}`, cls: 'good' });
+      toast(`每日专精完成，专精点 +${doneDaily.dailyQuest.points}`, true);
+    }
+    const doneColl = results.find((r) => r.collection);
+    if (doneColl) {
+      pushFeed({
+        type: 'sys',
+        text: `集齐 ${doneColl.collection.name} 全图鉴！遗物 +${num(doneColl.collection.relics)}，该图金币 / 经验永久 +${(doneColl.collection.bonusBp / 100).toFixed(0)}%`,
+        cls: 'good',
+      });
+      toast(`★ 集齐 ${doneColl.collection.name} 全图鉴`, true);
+      playChime('mythic');
+    }
     const fell = results.find((r) => r.baitFallback);
     if (fell) {
       const from = A.baitById.get(fell.baitFallback.from);
@@ -520,11 +623,6 @@
     updateSideStats();
   }
 
-  function flashTitle(name) { titleFlashUntil = Date.now() + 1800; document.title = `★ ${name}！· 奥术摸鱼大师`; setTimeout(() => { updateDocumentTitle(); }, 1800); }
-  function updateDocumentTitle() { if (Date.now() < titleFlashUntil) return; const r = A.state.run; document.title = r ? `钓鱼中 ${r.totalCasts - r.remaining}/${r.totalCasts} · 奥术摸鱼大师` : '奥术摸鱼大师'; }
-  function soundOn() { try { return localStorage.getItem('arcane-sound') === '1'; } catch (_) { return false; } }
-  function playRare() { if (!soundOn() || !window.AudioContext) return; const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = .05; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .12); }
-
   // ---------- 钓鱼主页 ----------
   function buildFish() {
     const s = A.state;
@@ -532,9 +630,6 @@
     const biome = A.biomeById.get(s.biome);
     const { weather, endsAt } = A.currentWeather();
     const bonus = A.masteryBonus(s.biome);
-    const targetNode = A.masteryNode(s.biome);
-    const targetRarity = A.RARITY_ORDER.find((r) => targetNode[r].lv < 60) || 'common';
-    const target = A.masteryTargetFish(s.biome, targetRarity, targetNode[targetRarity].lv);
     const rod = A.rodById.get(s.rod);
     const rodLv = (s.rods[s.rod] && s.rods[s.rod].level) || 1;
     const bait = A.baitById.get(s.bait);
@@ -556,7 +651,6 @@
           </div>
         </div>
         <p class="fish-intro" id="fish-intro">在 <b>${esc(biome.name)}</b> 垂钓：每 6 秒自动抛一杆，钓到的鱼进鱼篓，卖出换金币，再解锁更深的水域与更好的竿饵。</p>
-        <p class="note">专精追踪：<b class="r-${targetRarity}">${target ? esc(target.n) : '—'}</b> · ${num(targetNode[targetRarity].prog)}/${num(A.masteryRequired(targetRarity, targetNode[targetRarity].lv))}（${RN(targetRarity)}）</p>
         <div class="fish-run">
           <button class="btn primary" id="runbtn" data-act="toggleRun">开始钓鱼</button>
           <div class="runmeta" id="runmeta"></div>
@@ -577,13 +671,17 @@
             </span>
           </div>
           <div class="fish-attrs-line">
-            <span title="力量：提高单杆可钓鱼数量与泰坦鱼收益">力 <b id="f-str">${num(eff.strength)}</b></span>
-            <span title="智力：提高经验倍率与单杆金币">智 <b id="f-int">${num(eff.intelligence)}</b></span>
-            <span title="运气：提高高稀有度鱼获概率">运 <b id="f-luk">${num(eff.luck)}</b></span>
-            <span title="耐力：决定每轮杆数（耐力 × 2）">耐 <b id="f-end">${num(eff.endurance)}</b></span>
+            <span title="力量：决定单杆鱼获的数量上限，每跨过一个阈值 +1 条"><em>力</em> <b id="f-str">${num(eff.strength)}</b></span>
+            <span title="智力：提升经验倍率（每 100 点 +1 倍，上限 10 倍），并小幅提升单杆金币"><em>智</em> <b id="f-int">${num(eff.intelligence)}</b></span>
+            <span title="运气：提升高稀有度权重，幸运越高越容易出传说及以上"><em>运</em> <b id="f-luk">${num(eff.luck)}</b></span>
+            <span title="耐力：决定一轮的杆数（max(100, 耐力×2)），并小幅提升单杆金币"><em>耐</em> <b id="f-end">${num(eff.endurance)}</b></span>
           </div>
         </div>
       </section>
+      <details class="panel track-panel" id="track-panel" open>
+        <summary><span>专精追踪</span><small id="track-head">—</small></summary>
+        <div id="track-body"></div>
+      </details>
       <details class="panel history" open>
         <summary><span>钓获记录</span><small>最近 140 条</small></summary>
         <div class="feed" id="feed" role="log" aria-live="polite" aria-relevant="additions" aria-label="钓获记录"></div>
@@ -595,6 +693,7 @@
       wXp: $('w-xp'), wLeft: $('w-left'), wMap: $('w-map'),
       mastery: $('f-mastery'), gear: $('f-gear'), bait: $('f-bait'),
       str: $('f-str'), int: $('f-int'), luk: $('f-luk'), end: $('f-end'),
+      trackHead: $('track-head'), trackBody: $('track-body'),
     };
     const frag = document.createDocumentFragment();
     for (const item of feedBuffer) {
@@ -610,6 +709,7 @@
     }
     fishDom.feed.appendChild(frag);
     fishDom.feed.scrollTop = fishDom.feed.scrollHeight;
+    trackSig = '';
     updateFishBar();
   }
 
@@ -659,12 +759,11 @@
         ` · <span class="gold">+${num(s.run.gold)}</span> 金` +
         ` · +${num(s.run.exp)} 经验` +
         ` · 鱼 ${num(s.run.fish)} 条` +
-        ` · <span class="countdown" title="距下一次自动抛杆的倒计时">下杆 ${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
+        ` · <span class="countdown" title="下一杆倒计时（固定 6 秒一杆）">下一杆 ${Math.max(0, (s.run.nextCastAt - Date.now()) / 1000).toFixed(1)}s</span>`;
       fishDom.bar.style.width = pct(done, s.run.totalCasts) + '%';
-      // 「在线垂钓中」已由顶栏状态承担，这里只留离线说明与快捷入口，避免重复
+      // 状态条只留离线说明；换图 / 换饵统一走地图区那一个「行囊」入口，避免同一弹窗出现三次
       fishDom.status.innerHTML =
-        '<span class="status-pill">关掉页面也按 6 秒/杆继续结算</span>' +
-        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
+        '<span class="status-pill">关掉页面也按 6 秒/杆继续结算</span>';
     } else {
       const total = Math.max(100, eff.endurance * 2);
       fishDom.btn.textContent = '开始钓鱼';
@@ -672,16 +771,62 @@
       fishDom.btn.classList.add('primary');
       fishDom.round.textContent = '';
       fishDom.meta.innerHTML =
-        `一轮 <b>${num(total)}</b> 杆 · 耐力 ${num(eff.endurance)}×2 · <span title="每次自动抛杆之间的固定间隔">每 6 秒/杆</span> · 离线自动结算`;
+        `一轮 <b>${num(total)}</b> 杆 · 耐力 ${num(eff.endurance)}×2 · 每 6 秒/杆 · 离线自动结算`;
       fishDom.bar.style.width = '0%';
-      fishDom.status.innerHTML =
-        '<span class="status-pill">还没开始这一轮</span>' +
-        '<button class="status-pill act" data-act="pack">行囊 · 换图换饵</button>';
+      fishDom.status.innerHTML = '<span class="status-pill">还没开始这一轮</span>';
     }
     updateSideStats();
+    updateTrack();
   }
 
-  // ---------- 右侧信息栏 ----------
+  // ---------- 专精追踪（钓鱼页） ----------
+  // 一眼看到：当前水域图鉴进度、九档稀有度各自的重点鱼与进度、今天的专精任务。
+  let trackSig = '';
+  function trackHtml() {
+    const s = A.state;
+    const bid = s.biome;
+    const biome = A.biomeById.get(bid);
+    const node = A.masteryNode(bid);
+    const pool = A.fishByBiome.get(bid) || [];
+    const got = A.discoveredByBiome(bid);
+    const dq = A.dailyQuestPublic();
+    const minLv = Math.min(...A.MASTERY_RARITIES.map((r) => (node[r] && node[r].lv) || 0));
+    const cells = A.MASTERY_RARITIES.map((r) => {
+      const e = node[r];
+      const need = A.masteryRequired(r, e.lv);
+      const tgt = A.masteryTargetFish(bid, r, e.lv);
+      const capped = e.lv >= minLv + 3;
+      const tip = capped
+        ? '该稀有度最多领先本图最低等级 3 级，先把其他稀有度练上来'
+        : `重点鱼：${tgt ? tgt.n : '—'}`;
+      return `<div class="tk-cell${capped ? ' capped' : ''}" title="${esc(tip)}">
+        <div class="tk-top"><span class="tk-r r-${r}">${RN(r)}</span><span class="tk-lv">Lv${e.lv}</span></div>
+        <div class="tk-bar"><i class="r-${r}" style="width:${pct(e.prog, need).toFixed(1)}%"></i></div>
+        <div class="tk-tgt"><span>${tgt ? esc(tgt.n) : '—'}</span><em>${num(e.prog)}/${num(need)}</em></div>
+      </div>`;
+    }).join('');
+    const daily = dq
+      ? `<div class="tk-daily${dq.done ? ' done' : ''}">
+          <span class="tk-dk">每日专精</span>
+          <span class="tk-dn r-${dq.rarity}">${esc(dq.name)}</span>
+          <span class="tk-dm">${esc(dq.biomeName)} · ${RN(dq.rarity)}</span>
+          <span class="tk-dbar"><i style="width:${pct(dq.prog, dq.need).toFixed(1)}%"></i></span>
+          <span class="tk-dp">${num(dq.prog)}/${num(dq.need)}</span>
+          <span class="tk-dr">${dq.done ? '已完成 · 专精点 +1' : `完成 +${dq.points} 专精点`}</span>
+        </div>`
+      : '<div class="tk-daily"><span class="tk-dm">今天的专精任务还没生成。</span></div>';
+    return { head: `${biome.name} · 图鉴 ${got}/${pool.length}`, daily, cells };
+  }
+
+  function updateTrack() {
+    if (!fishDom || !fishDom.trackBody) return;
+    const t = trackHtml();
+    const sig = t.head + '|' + t.daily + '|' + t.cells;
+    if (sig === trackSig) return;
+    trackSig = sig;
+    fishDom.trackHead.textContent = t.head;
+    fishDom.trackBody.innerHTML = t.daily + `<div class="tk-grid">${t.cells}</div>`;
+  }
   function renderSide() {
     if (sideDom && $('latest-catch')) return;
     sideEl.innerHTML = `
@@ -724,7 +869,9 @@
     if (r.kind === 'fish') {
       name = esc(r.fish.n);
       meta = `${biome ? esc(biome.name) : ''} · ${RN(r.rarity)} · ×${num(r.quantity)}`;
-      gains = `<span>+${num(r.gold)} 金币</span><span class="xp">+${num(r.exp)} 经验</span>`;
+      gains = r.legacy
+        ? '<span>历史留档</span>'
+        : `<span>+${num(r.gold)} 金币</span><span class="xp">+${num(r.exp)} 经验</span>`;
     } else if (r.kind === 'relic') {
       name = '遗物';
       meta = `${RN(r.rarity)} · ×${num(r.relics)}`;
@@ -738,9 +885,10 @@
       meta = `${A.SLOT_NAME[r.gear.slot]} · ${'★'.repeat(r.gear.stars)} · ${RN(r.rarity)}`;
       gains = `<span>+${num(r.gold)} 金币</span><span class="xp">+${num(r.exp)} 经验</span>`;
     }
+    const art = r.kind === 'fish' ? fishArt(r.fish, 'latest-art') : '';
     return `<div class="latest-box">
       <div class="latest-tag">${RN(r.rarity)} · ${biome ? esc(biome.name) : '钓获'}</div>
-      <div class="latest-name ${rc}">${name}</div>
+      <div class="latest-head">${art}<div class="latest-name ${rc}">${name}</div></div>
       <div class="latest-meta">${meta}</div>
       <div class="latest-gains">${gains}</div>
     </div>`;
@@ -825,29 +973,91 @@
       .filter(([, n]) => n > 0)
       .map(([id, n]) => ({ def: A.fishById.get(id), n }))
       .filter((x) => x.def)
-      .filter((x) => !view.bagSearch || x.def.n.toLowerCase().includes(view.bagSearch.toLowerCase()))
-      .sort((a, b) => view.bagSort === 'price' ? b.def.p - a.def.p : view.bagSort === 'qty' ? b.n - a.n : RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
+      .sort((a, b) => RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1));
   }
+
+  // 鱼篓：按当前排序与搜索过滤
+  function bagList() {
+    let list = fishList();
+    const q = view.bagQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((x) => x.def.n.toLowerCase().includes(q) || RN(x.def.r).includes(q) || x.def.r.includes(q));
+    }
+    const sorters = {
+      rarity: (a, b) => RI(b.def.r) - RI(a.def.r) || b.def.p - a.def.p || (a.def.n < b.def.n ? -1 : 1),
+      price: (a, b) => A.fishStackValue(b.def.id) - A.fishStackValue(a.def.id) || RI(b.def.r) - RI(a.def.r),
+      qty: (a, b) => b.n - a.n || RI(b.def.r) - RI(a.def.r),
+      unit: (a, b) => {
+        const ua = a.n > 0 ? A.fishStackValue(a.def.id) / a.n : a.def.p;
+        const ub = b.n > 0 ? A.fishStackValue(b.def.id) / b.n : b.def.p;
+        return ub - ua || RI(b.def.r) - RI(a.def.r);
+      },
+    };
+    return list.sort(sorters[view.bagSort] || sorters.rarity);
+  }
+
+  const BAG_SORTS = [
+    ['rarity', '稀有度'],
+    ['price', '总价'],
+    ['unit', '单价'],
+    ['qty', '数量'],
+  ];
+
+  // 自动出售设置条（鱼篓页与「更多 → 设置」共用）
+  function autoSellBar() {
+    const autoLv = A.state.autoSell || 0;
+    const opts = [
+      [0, '关闭'],
+      [1, '≤普通'],
+      [2, '≤罕见'],
+      [3, '≤精良'],
+      [4, '≤稀有'],
+    ].map(([lv, label]) =>
+      `<button class="btn sm${autoLv === lv ? ' on' : ''}" data-act="autosell" data-n="${lv}">${label}</button>`).join('');
+    const autoSold = A.state.tally.autoSoldCount || 0;
+    const note = autoLv === 0
+      ? '所有鱼获进鱼篓，手动卖。'
+      : `低于「${RN(A.RARITY_ORDER[autoLv])}」的鱼获直接折算金币，不进鱼篓；图鉴 / 专精 / 每日任务照常累计。已自动卖出 ${num(autoSold)} 条。`;
+    return `<div class="autosell-bar">
+      <span class="as-label">自动出售</span>
+      <div class="as-opts">${opts}</div>
+      <span class="as-note">${note}</span>
+    </div>`;
+  }
+
   function renderBag() {
-    const list = fishList();
-    const auto = A.state.autoSell || { on: false, maxRarity: 'fine' };
-    if (!list.length) {
+    const all = fishList();
+    if (!all.length) {
       return `<div class="panel"><div class="panel-head"><h2>鱼篓</h2></div>
+        ${autoSellBar()}
         <div class="empty">鱼篓是空的。去「钓鱼」甩一杆。</div></div>`;
     }
-    const totalQty = list.reduce((a, x) => a + x.n, 0);
-    const totalGold = list.reduce((a, x) => a + A.fishStackValue(x.def.id), 0);
-    const rows = list.slice(0, 80).map((it, i) => {
+    const list = bagList();
+    const totalQty = all.reduce((a, x) => a + x.n, 0);
+    const totalGold = all.reduce((a, x) => a + A.fishStackValue(x.def.id), 0);
+    const selIds = [...view.bagSel].filter((id) => (A.state.fish[id] || 0) > 0);
+    const selQty = selIds.reduce((a, id) => a + (A.state.fish[id] || 0), 0);
+    const selGold = selIds.reduce((a, id) => a + A.fishStackValue(id), 0);
+
+    const shown = list.slice(0, view.bagLimit);
+    const rows = shown.map((it, i) => {
       const rc = 'r-' + it.def.r;
       const stack = A.fishStackValue(it.def.id);
       const unit = it.n > 0 ? stack / it.n : it.def.p;
       const titan = unit > it.def.p + 0.5 ? '<span class="chip tchip">泰坦</span>' : '';
-      return `<div class="row" data-fish-id="${it.def.id}">
-        <label class="pick"><input type="checkbox" data-act="bagsel" data-id="${it.def.id}" ${view.bagSelected[it.def.id] ? 'checked' : ''} aria-label="选择 ${esc(it.def.n)}"></label>
+      const picked = view.bagSel.has(it.def.id);
+      const box = view.bagMulti
+        ? `<span class="pick"><input type="checkbox" data-act="bagpick" data-id="${it.def.id}"${picked ? ' checked' : ''} aria-label="选择 ${esc(it.def.n)}"></span>`
+        : '';
+      return `<div class="row bag-row${picked ? ' picked' : ''}" data-ctx="${it.def.id}">
+        ${box}
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
-        <div class="main">
-          <span class="name ${rc}">${esc(it.def.n)} <span class="chip ${rc}">${RN(it.def.r)}</span>${titan}</span>
-          <span class="meta">单价 ${cn(Math.round(unit))} · 合计 <em>${cn(stack)}</em></span>
+        <div class="main bag-main">
+          ${fishArt(it.def, 'bag-art')}
+          <div class="bag-text">
+            <span class="name ${rc}">${esc(it.def.n)} <span class="chip ${rc}">${RN(it.def.r)}</span>${titan}</span>
+            <span class="meta">单价 ${cn(Math.round(unit))} · 合计 <em>${cn(stack)}</em></span>
+          </div>
         </div>
         <span class="num">×${num(it.n)}</span>
         <div class="acts">
@@ -857,14 +1067,41 @@
         </div>
       </div>`;
     }).join('');
-    const more = list.length > 80 ? `<div class="note" style="margin-top:8px">… 另有 ${list.length - 80} 种鱼未列出，可直接全部卖出</div>` : '';
-    const selected = Object.keys(view.bagSelected).filter((id) => view.bagSelected[id] && A.state.fish[id] > 0);
+
+    const more = list.length > view.bagLimit
+      ? `<div class="panel-actions"><button class="btn sm" data-act="bagmore">再显示 ${Math.min(60, list.length - view.bagLimit)} 种（共 ${list.length} 种）</button></div>`
+      : '';
+    const empty = list.length === 0
+      ? `<div class="empty">没有匹配「${esc(view.bagQuery)}」的鱼。</div>` : '';
+
+    const sortBtns = BAG_SORTS.map(([k, label]) =>
+      `<button class="btn sm${view.bagSort === k ? ' on' : ''}" data-act="bagsort" data-id="${k}">${label}</button>`).join('');
+
+    // 自动出售：稀有度低于阈值的鱼获直接折算金币，不进鱼篓
+    const autoBar = autoSellBar();
+
+    const selBar = view.bagMulti
+      ? `<div class="bag-selbar">
+          <span class="note">已选 <b>${selIds.length}</b> 种 · ${num(selQty)} 条 · ${cn(selGold)} 金</span>
+          <button class="btn sm" data-act="bagselall">全选当前</button>
+          <button class="btn sm" data-act="bagselnone"${selIds.length ? '' : ' disabled'}>清空</button>
+          <button class="btn sm on" data-act="bagsell"${selIds.length ? '' : ' disabled'}>卖出选中</button>
+        </div>`
+      : '';
+
     return `<div class="panel">
       <div class="panel-head"><h2>鱼篓 · ${num(totalQty)} 条</h2>
         <button class="btn sm" data-act="sellAll">全部卖出 ${cn(totalGold)} 金</button></div>
-      <div class="note">自动出售：${auto.on ? '已开启（优秀及以下）' : '关闭'} <button class="btn sm" data-act="autosell">${auto.on ? '关闭' : '开启'}</button></div>
-      <div class="bag-tools"><input data-act="bagsearch" value="${esc(view.bagSearch)}" placeholder="搜索鱼名" aria-label="搜索鱼名"><select data-act="bagsort" aria-label="鱼篓排序"><option value="rarity" ${view.bagSort==='rarity'?'selected':''}>按稀有度</option><option value="price" ${view.bagSort==='price'?'selected':''}>按单价</option><option value="qty" ${view.bagSort==='qty'?'selected':''}>按数量</option></select><button class="btn sm" data-act="bagsell" ${selected.length?'':'disabled'}>卖出已选 ${selected.length} 种</button></div>
-      <div class="rows">${rows}</div>${more}</div>`;
+      <div class="bag-tools">
+        <input class="bag-search" id="bag-search" type="search" placeholder="搜索鱼名 / 稀有度" value="${esc(view.bagQuery)}" aria-label="搜索鱼篓">
+        <div class="bag-sorts">${sortBtns}</div>
+        <button class="btn sm${view.bagMulti ? ' on' : ''}" data-act="bagmulti">${view.bagMulti ? '退出多选' : '多选'}</button>
+      </div>
+      ${selBar}
+      ${autoBar}
+      <div class="rows">${rows}${empty}</div>${more}
+      <p class="note bag-tip">右键任意一行可快速卖 1 / 卖 10 / 全卖，或跳到图鉴查看。</p>
+    </div>`;
   }
 
   // ---------- 装备 ----------
@@ -1015,6 +1252,31 @@
   const CAT_LABEL = {
     fishing: '垂钓', resources: '资源', discovery: '发现', conditions: '天候', exploration: '探索',
   };
+  // 每日专精任务卡片（任务页顶部）：每天一条目标鱼，钓够给 1 点专精点
+  function dailyQuestCard() {
+    const dq = A.dailyQuestPublic();
+    if (!dq) return '';
+    const pv = pct(dq.prog, dq.need);
+    const def = A.fishById.get(dq.fishId);
+    const left = Math.max(0, dq.endsAt - Date.now());
+    return `<div class="panel dq-panel${dq.done ? ' done' : ''}" id="daily-quest">
+      <div class="panel-head"><h2>每日专精任务</h2>
+        <span class="hint">${dq.done ? '今天已完成' : `剩余 ${dur(left)}`}</span></div>
+      <div class="dq-main">
+        ${fishArt(def || { id: dq.fishId, r: dq.rarity }, 'dq-art')}
+        <div class="dq-text">
+          <span class="dq-name r-${dq.rarity}">${esc(dq.name)} <span class="chip r-${dq.rarity}">${RN(dq.rarity)}</span></span>
+          <span class="dq-meta">${esc(dq.biomeName)} · 钓够 ${num(dq.need)} 条 · 完成奖励 <b>专精点 +${dq.points}</b></span>
+        </div>
+        <span class="dq-num">${num(dq.prog)}/${num(dq.need)}</span>
+      </div>
+      <div class="dq-bar"><i style="width:${pv.toFixed(1)}%"></i></div>
+      <p class="note" style="margin-top:8px">${dq.done
+        ? `今天的目标已完成，累计完成 ${num(dq.totalDone)} 次。明天会换一条新的。`
+        : '进度按钓到的条数累计，离线结算也算。如果当前鱼饵的稀有度区间不含这条鱼，先换一个覆盖该稀有度的饵。'}</p>
+    </div>`;
+  }
+
   function renderQuests() {
     const q = A.questsPublic();
     const p = view.questPeriod;
@@ -1042,7 +1304,8 @@
         </div>
       </div>`;
     }).join('');
-    return `<div class="panel">
+    return `${dailyQuestCard()}
+    <div class="panel">
       <div class="panel-head"><h2>任务</h2><span class="hint">完成后奖励自动到账</span></div>
       <div class="segbar">${seg}</div>
       <div class="periodinfo">
@@ -1105,7 +1368,24 @@
     const titleRows = titles.length
       ? titles.map((t) => `<button class="titlechip${t.id === A.state.title ? ' on' : ''}" data-act="title" data-id="${t.id}">${esc(t.name)}</button>`).join('')
       : '<span class="note">达成带称号的成就后，可以在这里佩戴。</span>';
-    return `<div class="panel">
+    // 传奇鱼获：神话（6）及以上的钓获留档，可回看时间与水域
+    const legend = A.legendPublic();
+    const legendRows = legend.length
+      ? `<div class="legend-list">${legend.slice(0, 40).map((x) => `<div class="legend-row">
+          ${fishArt(A.fishById.get(x.id) || { id: x.id, r: x.rarity }, 'legend-art')}
+          <span class="lg-name r-${x.rarity}">${esc(x.name)}</span>
+          <span class="lg-tag r-${x.rarity}">${RN(x.rarity)}</span>
+          <span class="lg-meta">${esc(x.biomeName)} · ×${num(x.qty)} · ${cn(x.unit)}/条</span>
+          <span class="lg-time">${when(x.at)}</span>
+        </div>`).join('')}</div>`
+      : '<div class="empty">还没有钓到神话及以上的鱼。钓到后会自动记在这里，带时间和水域。</div>';
+    return `<div class="panel" id="legend-panel">
+      <div class="panel-head"><h2>传奇鱼获</h2>
+        <span class="hint">${legend.length ? `神话及以上 · 共 ${num(legend.length)} 条` : '还没有记录'}</span></div>
+      ${legendRows}
+      ${legend.length ? `<div class="panel-actions"><button class="btn sm${view.confirmLegend ? ' confirm' : ''}" data-act="legendclear">${view.confirmLegend ? '确认清空？再点一次' : '清空记录'}</button></div>` : ''}
+    </div>
+    <div class="panel">
       <div class="panel-head"><h2>成就 · ${a.claimed}/${a.total}</h2>
         <span class="hint">${a.claimable > 0 ? `${a.claimable} 个可领取` : '暂无可领取'}</span></div>
       <div class="panel-actions">
@@ -1185,6 +1465,52 @@
   }
 
   // ---------- 图鉴 ----------
+  // 图鉴鱼列表：已钓到的显示名字与描述，没钓到的显示 ??? 剪影
+  function codexFishRows(pool) {
+    const s = A.state;
+    const q = view.codexQuery.trim().toLowerCase();
+    let list = pool;
+    if (view.codexRarity !== 'all') list = list.filter((f) => f.r === view.codexRarity);
+    if (q) {
+      // 搜索时只匹配已解锁的鱼，避免用关键词探测未钓到的鱼名
+      list = list.filter((f) => (s.codex[f.id] || 0) > 0 && f.n.toLowerCase().includes(q));
+    }
+    // 已发现的排前面（先看到自己的收集成果），同组内按稀有度降序
+    list = list.slice().sort((a, b) => {
+      const ga = (s.codex[a.id] || 0) > 0 ? 1 : 0;
+      const gb = (s.codex[b.id] || 0) > 0 ? 1 : 0;
+      return gb - ga || RI(b.r) - RI(a.r) || a.p - b.p || (a.n < b.n ? -1 : 1);
+    });
+    const shown = list.slice(0, view.codexLimit);
+    const rows = shown.map((f) => {
+      const got = (s.codex[f.id] || 0) > 0;
+      const rc = 'r-' + f.r;
+      if (!got) {
+        return `<div class="dex-item locked" aria-label="未发现">
+          ${fishArt(f, 'dex-art locked')}
+          <div class="dex-text">
+            <span class="dex-tag ${rc}">${RN(f.r)}</span>
+            <span class="dex-name">???</span>
+            <span class="dex-desc">还没钓到过这种鱼。</span>
+            <span class="dex-meta">售价 ${cn(f.p)}</span>
+          </div>
+        </div>`;
+      }
+      const best = s.fishBest && s.fishBest[f.id];
+      const bestTxt = best && best.qty > 1 ? ` · 单次最多 ${num(best.qty)} 条` : '';
+      return `<div class="dex-item">
+        ${fishArt(f, 'dex-art')}
+        <div class="dex-text">
+          <span class="dex-tag ${rc}">${RN(f.r)}</span>
+          <span class="dex-name ${rc}">${esc(f.n)}</span>
+          <span class="dex-desc">${esc(f.d || '')}</span>
+          <span class="dex-meta">售价 ${cn(f.p)} · 累计 ${num(s.codex[f.id] || 0)} 条${bestTxt}</span>
+        </div>
+      </div>`;
+    }).join('');
+    return { rows, total: list.length, shown: shown.length };
+  }
+
   function renderCodex() {
     const s = A.state;
     const unlocked = D.biomes.filter((b) => s.unlocked[b.id]);
@@ -1201,7 +1527,6 @@
       if ((s.codex[f.id] || 0) > 0) byR[f.r].got += 1;
     }
     const gotAll = Object.values(byR).reduce((a, x) => a + x.got, 0);
-    const filter = `<div class="chipbar"><button class="chipbtn${view.codexRarity==='all'?' on':''}" data-act="codexRarity" data-id="all">全部</button>${A.RARITY_ORDER.filter(r=>byR[r]).map(r=>`<button class="chipbtn r-${r}${view.codexRarity===r?' on':''}" data-act="codexRarity" data-id="${r}">${RN(r)}</button>`).join('')}</div>`;
     const coll = A.RARITY_ORDER.filter((r) => byR[r]).map((r) => {
       const d = byR[r];
       return `<span class="chip r-${r}" style="margin:2px 4px 2px 0">${RN(r)} ${d.got}/${d.total}</span>`;
@@ -1210,26 +1535,82 @@
       const e = node[r];
       const need = A.masteryRequired(r, e.lv);
       const tgt = A.masteryTargetFish(bid, r, e.lv);
-      return `<div class="mrow">
+      // 该稀有度是否已经领先到上限（原版规则：最多领先本图最低等级 3 级）
+      const minLv = Math.min(...A.MASTERY_RARITIES.map((x) => (node[x] && node[x].lv) || 0));
+      const capped = e.lv >= minLv + 3;
+      const stateTxt = capped
+        ? '<span class="state cap" title="该稀有度最多领先本图最低等级 3 级，先把其他稀有度练上来">等待其他稀有度</span>'
+        : `<span class="state">Lv${e.lv}</span>`;
+      return `<div class="mrow${capped ? ' capped' : ''}">
         <div class="top"><span class="r-${r}">${RN(r)}</span>
-          <span class="state">Lv${e.lv}</span>
+          ${stateTxt}
           <span class="num">${num(e.prog)}/${num(need)}</span>
-          <span class="tgt">${tgt ? '目标：' + esc(tgt.n) : '—'}</span></div>
+          <span class="tgt">重点鱼：${tgt ? esc(tgt.n) : '—'}</span></div>
         <div class="mbar"><i style="width:${pct(e.prog, need)}%"></i></div>
       </div>`;
     }).join('');
+
+    // 鱼列表与稀有度筛选
+    const { rows: fishRows, total: fishTotal, shown: fishShown } = codexFishRows(pool);
+    const rarityChips = ['all', ...A.RARITY_ORDER.filter((r) => byR[r])].map((r) => {
+      const label = r === 'all' ? `全部 ${gotAll}/${pool.length}` : `${RN(r)} ${byR[r].got}/${byR[r].total}`;
+      return `<button class="btn sm${view.codexRarity === r ? ' on' : ''}" data-act="codexrarity" data-id="${r}">${label}</button>`;
+    }).join('');
+    const moreFish = fishTotal > fishShown
+      ? `<div class="panel-actions"><button class="btn sm" data-act="codexmore">再显示 ${Math.min(60, fishTotal - fishShown)} 条（共 ${fishTotal} 条）</button></div>`
+      : '';
+    const noFish = fishTotal === 0
+      ? `<div class="empty">没有匹配的鱼。${view.codexQuery ? '搜索只覆盖已钓到的鱼。' : ''}</div>` : '';
+
     return `<div class="panel">
         <div class="panel-head"><h2>图鉴</h2><span class="hint">${esc(b.name)} ${gotAll}/${pool.length}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-        ${filter}<div>${coll}</div>
-        <div class="codex-list">${pool.filter(f=>view.codexRarity==='all'||f.r===view.codexRarity).map(f=>{const got=s.codex[f.id]>0;return `<article class="codex-fish ${got?'':'unknown'}"><b class="r-${f.r}">${got?esc(f.n):'???'}</b><span>${got?esc(f.d || f.desc || '暂无描述'):'尚未钓获 · ？？？'}</span><em>${RN(f.r)} · ${got?'已发现':'剪影'}</em></article>`}).join('')}</div>
+        <div>${coll}</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>鱼种</h2><span class="hint">已发现 ${gotAll} / 共 ${pool.length}</span></div>
+        <div class="dex-tools">
+          <input class="dex-search" id="codex-search" type="search" placeholder="搜索已钓到的鱼名" value="${esc(view.codexQuery)}" aria-label="搜索图鉴">
+        </div>
+        <div class="dex-filters">${rarityChips}</div>
+        <div class="dex-list">${fishRows}${noFish}</div>
+        ${moreFish}
+        <p class="note" style="margin-top:8px">没钓到的鱼显示为 ???，钓到一次即点亮名字与描述。</p>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>专精 · Lv${bonus.level}</h2>
-          <span class="hint">金币 +${(bonus.goldBp / 100).toFixed(1)}% · 经验 +${(bonus.xpBp / 100).toFixed(1)}%</span></div>
+          <span class="hint">金币 +${(bonus.goldBp / 100).toFixed(1)}% · 经验 +${(bonus.xpBp / 100).toFixed(1)}%${bonus.collBp ? `（含集齐 +${(bonus.collBp / 100).toFixed(0)}%）` : ''}</span></div>
         <div class="rows">${mrows}</div>
-        <div class="note" style="margin-top:8px">每完成一档，该水域金币与经验各 +0.5%（神话/奇异/奥秘 +1%）。专精等级取九种稀有度的最小值。</div>
+        <div class="note" style="margin-top:8px">每完成一档，该水域金币与经验各 +0.5%（神话/奇异/奥秘 +1%）。专精等级取九种稀有度的最小值；该稀有度的任意鱼获都计入进度，单个稀有度最多领先本图最低等级 3 级。每天还有一条专精任务，完成额外给 1 点专精点。</div>
+      </div>
+      ${renderCollections()}`;
+  }
+
+  // 收藏奖励：集齐某张图的全部鱼种 → 遗物 + 该图永久加成 + 专属称号
+  function renderCollections() {
+    const list = A.collectionState().filter((c) => c.unlocked || c.done);
+    const done = list.filter((c) => c.done).length;
+    const rows = list.map((c) => {
+      const p = pct(c.got, c.total);
+      const right = c.done
+        ? `<span class="state on" title="集齐于 ${when(c.at)}">已集齐</span>`
+        : `<span class="state">${c.got}/${c.total}</span>`;
+      return `<div class="coll-row${c.done ? ' done' : ''}">
+        <div class="coll-top">
+          <span class="coll-name">${esc(c.name)}</span>
+          ${right}
+        </div>
+        <div class="coll-bar"><i style="width:${p.toFixed(1)}%"></i></div>
+        <div class="coll-reward">${c.done
+          ? `已领取 ${num(c.relics)} 遗物 · 该图金币 / 经验永久 +${(c.bonusBp / 100).toFixed(0)}% · 称号「${esc(c.name)}全图鉴」`
+          : `集齐奖励：${num(c.relics)} 遗物 · 该图金币 / 经验永久 +${(c.bonusBp / 100).toFixed(0)}% · 称号「${esc(c.name)}全图鉴」`}</div>
       </div>`;
+    }).join('');
+    return `<div class="panel" id="collection-panel">
+      <div class="panel-head"><h2>收藏奖励 · ${done}/${list.length}</h2><span class="hint">集齐一张图的全部鱼种</span></div>
+      <div class="coll-list">${rows || '<div class="empty">解锁地图后这里会列出各图的收集进度。</div>'}</div>
+      <p class="note" style="margin-top:8px">集齐后立刻发放，不需要手动领取；称号在「成就 → 称号」里佩戴。</p>
+    </div>`;
   }
 
   // ---------- 遗物商店（原版 shop.ts 数值）----------
@@ -1318,15 +1699,7 @@
   }
   function renderMore() {
     const s = A.state;
-    const met = s.metrics || { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} };
-    const hours = Math.max(1 / 60, (Date.now() - met.startedAt) / 3600000);
-    const rarityStats = A.RARITY_ORDER.map(r => met.rarity[r] ? `<span class="chip r-${r}">${RN(r)} ${num(met.rarity[r])}</span>` : '').join('') || '暂无鱼获';
-    const biomeStats = Object.entries(met.biome).sort((a,b)=>b[1]-a[1]).map(([id,n]) => `<span class="chip">${esc((A.biomeById.get(id)||{}).name||id)} ${num(n)}</span>`).join('') || '暂无鱼获';
     const t = A.today();
-    const act = s.activities || {};
-    const bountyFish = D.fish[(Number(t.replace(/-/g, '')) * 2654435761 >>> 0) % D.fish.length] || D.fish[0];
-    const commissionName = ((A.biomeById.get(act.commissionBiome || s.biome) || {}).name || '当前水域');
-    const activitiesHtml = '<div class="panel"><div class="panel-head"><h2>今日玩法</h2><span class="hint">自动结算奖励</span></div><div class="rows"><div class="row"><span class="name">每日悬赏 · ' + esc(bountyFish.n) + '</span><span class="meta">' + num(act.bounty || 0) + '/10 · ' + (act.bountyDone ? '已完成' : '完成得遗物 +40') + '</span></div><div class="row"><span class="name">水域委托 · ' + esc(commissionName) + '</span><span class="meta">' + num(act.commission || 0) + '/100 · ' + (act.commissionDone ? '已完成' : '完成得遗物 +60') + '</span></div><div class="row"><span class="name">连钓奖励</span><span class="meta">当前 ' + num(act.streak || 0) + ' 杆，最佳 ' + num(act.bestStreak || 0) + ' 杆 · 每 20 杆 +1,000 金</span></div><div class="row"><span class="name">本周主题</span><span class="meta">' + num(act.seasonFish || 0) + '/500 鱼 · ' + (act.seasonDone ? '已完成' : '完成得碎片 +12') + '</span></div></div><p class="note">套装：穿戴 2 件 +8 运气；4 件 +8 力量；6 件 +8 智力。天气会改变对应的收获概率。</p></div>';
     const checked = s.checkin.last === t;
     const nextCycle = checked
       ? (s.checkin.cycle % 7) + 1
@@ -1341,15 +1714,17 @@
       if (c.chest) parts.push(c.chest);
       return `<div class="day${done ? ' done' : ''}${today ? ' today' : ''}"><b>第${c.day}天</b>${parts.join('<br>')}</div>`;
     }).join('');
+    const ov = A.statsOverview();
     const stats = [
       ['抛竿', num(s.casts)], ['鱼获', num(s.totalFish)], ['装备', num(s.totalGear)],
       ['宝箱', num(s.totalChests)], ['保底计数', `奇异 ${num(s.pity.exCur)} / 奥秘 ${num(s.pity.arCur)}`],
       ['最佳鱼获', s.history.best ? `${esc(s.history.best.name)}（${RN(s.history.best.rarity)}）` : '—'],
+      ['自动卖出', `${num(ov.autoSoldCount)} 条 · ${cn(ov.autoSoldGold)} 金`],
+      ['传奇鱼获', `${num(ov.legendCount)} 条`],
+      ['集齐图鉴', `${num(ov.collectionsDone)} 张图`],
+      ['每日专精', `已完成 ${num(ov.dailyQuestDone)} 次`],
     ].map(([k, v]) => `<div class="card"><span class="k">${k}</span><span class="v" style="font-size:13px">${v}</span></div>`).join('');
-    const records = (s.history.catches || []).slice(0, 12).map((x) => '<div class="row"><span class="name r-' + x.rarity + '">' + esc(x.name) + '</span><span class="meta">' + esc((A.biomeById.get(x.biomeId) || {}).name || '') + ' · ×' + num(x.qty) + '</span></div>').join('') || '<div class="empty">还没有可回看的钓获。</div>';
     return `
-      <div class="panel"><div class="panel-head"><h2>效率统计</h2><span class="hint">从本存档开始累计</span></div><div class="cards"><div class="card"><span class="k">每小时金币</span><span class="v">${cn(met.gold / hours)}</span></div><div class="card"><span class="k">每小时经验</span><span class="v">${cn(met.exp / hours)}</span></div></div><div class="note" style="margin-top:10px">稀有度分布：${rarityStats}</div><div class="note" style="margin-top:8px">水域产量：${biomeStats}</div></div>
-      ${activitiesHtml}
       <div class="panel help-panel" id="help-panel">
         <div class="panel-head"><h2>怎么玩</h2><span class="hint">新手先看这里</span></div>
         <p class="help-lead">这是一款纯文字钓鱼养成游戏：点「开始钓鱼」自动抛竿，钓到的鱼进鱼篓，卖出换金币，再用金币解锁更深的水域、更好的鱼竿与鱼饵。</p>
@@ -1358,11 +1733,17 @@
           <span class="i"><b>开始钓鱼</b>：每 6 秒自动抛一杆，一轮杆数 = max(100, 耐力×2)</span>
           <span class="i"><b>收杆结算</b>：随时结束本轮；关掉页面会按同样速度离线结算</span>
           <span class="i"><b>水边行囊</b>：钓鱼途中点「行囊」，可随时换图、换饵、换竿、换装备，本轮进度不清零</span>
+          <span class="i"><b>快捷键</b>：空格开始 / 收杆，1–9 切页，Ctrl+S 导出存档</span>
           <span class="h">养成</span>
           <span class="i"><b>地图</b>：等级 + 金币双门槛解锁，越深处单杆金币越多</span>
           <span class="i"><b>鱼竿 / 鱼饵 / 装备</b>：鱼竿按级加属性；鱼饵决定稀有度区间与能否出遗物、装备、宝箱</span>
           <span class="i"><b>属性</b>：力量提升单杆鱼获上限，智力提升经验与金币，运气提升稀有度，耐力决定一轮杆数</span>
-          <span class="i"><b>图鉴</b>：收集与专精，专精每档永久提升该图金币与经验</span>
+          <span class="i"><b>图鉴</b>：收集与专精，专精每档永久提升该图金币与经验；每升一级专精给 1 点天赋点</span>
+          <span class="i"><b>每日专精</b>：任务页每天指定一条目标鱼，钓够数量额外给 1 点专精点，离线结算也算</span>
+          <span class="i"><b>专精追踪</b>：钓鱼页直接看当前水域、各稀有度的重点鱼与进度</span>
+          <span class="i"><b>收藏奖励</b>：集齐一张图的全部鱼种，给遗物、该图永久 +3% 金币 / 经验和专属称号</span>
+          <span class="i"><b>鱼形徽章</b>：每条鱼按其 id 生成独有的鱼形图案，不加载图片，断网也能看</span>
+          <span class="i"><b>自动出售</b>：鱼篓页可设「普通 / 罕见自动卖，稀有及以上保留」，图鉴与专精照常累计</span>
           <span class="h">说明</span>
           <span class="i">数值移植自原版 <a href="https://github.com/" target="_blank" rel="noopener noreferrer">《奥术摸鱼大师 / Arcane Reelax》</a>；市场、赛事、公会、世界首领等多人系统依赖服务器，静态版不含。</span>
           <span class="i">本项目未接入账号、Firebase、API 或云端同步；存档保存在本机浏览器，换设备请用下方导出 / 导入。</span>
@@ -1373,8 +1754,21 @@
         <div class="days">${days}</div>
         <div class="panel-actions"><button class="btn primary" data-act="checkin" ${checked ? 'disabled' : ''}>${checked ? '今日已签到' : '签到'}</button></div>
       </div>
-      <div class="panel"><div class="panel-head"><h2>统计</h2></div><div class="cards">${stats}</div></div>
-      <div class="panel"><div class="panel-head"><h2>钓获纪念册</h2><span class="hint">最近钓获</span></div><div class="rows">${records}</div></div>
+      ${renderStatsPanel()}
+      <div class="panel">
+        <div class="panel-head"><h2>设置</h2><span class="hint">只影响本机浏览器</span></div>
+        <div class="bait-auto">
+          <div class="ba-text">
+            <span class="ba-title">提示音</span>
+            <span class="ba-desc">钓到神话及以上时响一声，并把标签页标题闪一下。默认关闭。</span>
+          </div>
+          <button class="btn sm${soundOn() ? ' on' : ''}" data-act="sound">${soundOn() ? '已开启' : '已关闭'}</button>
+        </div>
+        <div class="side-title" style="margin-top:12px">自动出售</div>
+        ${autoSellBar()}
+        <p class="note" style="margin-top:8px">快捷键：空格开始 / 收杆 · 1–9 切页 · Ctrl+S 导出存档 · Esc 关闭弹窗。</p>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>累计</h2></div><div class="cards">${stats}</div></div>
       <div class="panel">
         <div class="panel-head"><h2>存档</h2><span class="hint">自动保存在本机浏览器</span></div>
         <div class="io">
@@ -1386,6 +1780,57 @@
           <textarea id="savebox" placeholder="导出的存档串会出现在这里；也可以粘贴存档串后点「从下方文本导入」"></textarea>
         </div>
       </div>`;
+  }
+
+  // 产出统计：时均收益 / 稀有度分布 / 各水域对比（全部来自存档）
+  function renderStatsPanel() {
+    const o = A.statsOverview();
+    // 小于 10 的数保留 1 位小数，避免「单杆金币」永远显示 0
+    const money = (v) => {
+      const n = Number(v) || 0;
+      if (n >= 1000) return cn(Math.round(n));
+      if (n >= 10) return Math.round(n).toLocaleString('en-US');
+      return n.toFixed(1);
+    };
+    const cards = [
+      ['每小时金币', money(o.goldPerHour)],
+      ['每小时经验', money(o.expPerHour)],
+      ['单杆金币', money(o.goldPerCast)],
+      ['单杆经验', money(o.expPerCast)],
+      ['有效时长', o.hours >= 1 ? o.hours.toFixed(1) + ' 小时' : Math.round(o.activeMs / 60000) + ' 分钟'],
+      ['累计金币', money(o.goldTotal)],
+    ].map(([k, v]) => `<div class="card"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+
+    const rMax = Math.max(1, ...o.rarity.map((x) => x.qty));
+    const rarityRows = o.rarity.filter((x) => x.qty > 0).map((x) => {
+      const share = o.raritySum > 0 ? (x.qty / o.raritySum) * 100 : 0;
+      return `<div class="dist-row">
+        <span class="dist-k r-${x.rarity}">${RN(x.rarity)}</span>
+        <span class="dist-bar"><i class="r-${x.rarity}" style="width:${(x.qty / rMax) * 100}%"></i></span>
+        <span class="dist-v">${num(x.qty)} · ${share.toFixed(1)}%</span>
+      </div>`;
+    }).join('') || '<div class="empty">还没有鱼获数据，钓几杆就有了。</div>';
+
+    const biomeMax = Math.max(1, ...o.biomes.map((x) => x.gold));
+    const biomeRows = o.biomes.filter((x) => x.casts > 0).map((x) => `<div class="dist-row">
+        <span class="dist-k">${esc(x.name)}</span>
+        <span class="dist-bar"><i style="width:${(x.gold / biomeMax) * 100}%"></i></span>
+        <span class="dist-v">${cn(x.gold)} 金 · ${num(x.casts)} 杆 · 均 ${money(x.goldPerCast)}/杆</span>
+      </div>`).join('') || '<div class="empty">还没有各水域的产出记录。</div>';
+
+    const estNote = o.estimated
+      ? '<p class="note" style="margin-top:8px">旧存档没有历史产出记录，累计与时均按「当前配置的理论单杆收益 × 累计抛竿」估算；从本版本起改为逐杆实测。</p>'
+      : '<p class="note" style="margin-top:8px">有效时长按累计抛竿 × 6 秒计算（含离线结算）。</p>';
+
+    return `<div class="panel" id="stats-panel">
+      <div class="panel-head"><h2>产出统计</h2><span class="hint">在线 ${num(o.onlineCasts)} 杆 · 离线 ${num(o.offlineCasts)} 杆</span></div>
+      <div class="cards stats-cards">${cards}</div>
+      <div class="side-title">稀有度分布</div>
+      <div class="dist-list">${rarityRows}</div>
+      <div class="side-title">各水域产量</div>
+      <div class="dist-list">${biomeRows}</div>
+      ${estNote}
+    </div>`;
   }
 
   // ---------- 悬浮按钮 ----------
@@ -1424,9 +1869,88 @@
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
-    const act = el.dataset.act;
-    const id = el.dataset.id;
-    const n = el.dataset.n != null ? Number(el.dataset.n) : 0;
+    handleAct(el.dataset.act, el.dataset.id, el.dataset.n != null ? Number(el.dataset.n) : 0, el);
+  });
+
+  // ---------- 收杆小结卡片 ----------
+  let summaryEl = null;
+  function closeSummary() {
+    if (summaryEl && summaryEl.parentNode) summaryEl.parentNode.removeChild(summaryEl);
+    summaryEl = null;
+  }
+  function showSummary(sm) {
+    closeSummary();
+    const casts = Math.max(1, sm.casts || 0);
+    // 一轮的墙钟时长：至少按 6 秒/杆算，避免离线补算把均值拉得离谱
+    const elapsedMs = Math.max(casts * 6000, Math.min(Date.now() - (sm.startedAt || Date.now()), casts * 6000 + 30000));
+    const perHour = (v) => Math.round((v / elapsedMs) * 3600000);
+    const rows = [
+      ['抛竿', `${num(casts)} / ${num(sm.totalCasts || casts)} 杆`],
+      ['金币', `+${num(sm.gold)}（均 ${num(Math.round(sm.gold / casts))}/杆）`],
+      ['经验', `+${num(sm.exp)}（均 ${num(Math.round(sm.exp / casts))}/杆）`],
+      ['鱼获', `${num(sm.fish)} 条`],
+      ['本轮时长', dur(elapsedMs)],
+      ['折合时均', `${cn(perHour(sm.gold))} 金 / 时 · ${cn(perHour(sm.exp))} 经验 / 时`],
+    ].map(([k, v]) => `<div class="sum-row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+
+    const el = document.createElement('div');
+    el.className = 'modal summary-modal';
+    el.innerHTML = `<div class="modal-card summary-card" role="dialog" aria-modal="true" aria-labelledby="sum-title">
+      <div class="modal-head"><h2 id="sum-title">本轮小结</h2><button class="iconbtn" data-sum="close" aria-label="关闭">×</button></div>
+      <div class="sum-rows">${rows}</div>
+      <div class="modal-actions">
+        <button class="btn" data-sum="stats">查看产出统计</button>
+        <button class="btn primary" data-sum="close">好</button>
+      </div>
+    </div>`;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sum]');
+      if (!b) {
+        if (e.target === el) closeSummary();
+        return;
+      }
+      const act = b.dataset.sum;
+      closeSummary();
+      if (act === 'stats') setTab('more');
+    });
+    document.body.appendChild(el);
+    summaryEl = el;
+  }
+
+  // 离线结算卡片：重新打开页面时总结离开这段时间钓了多少、赚了多少、最好的是什么
+  function showOfflineCard(o) {
+    closeSummary();
+    const rows = [
+      ['结算时长', dur(o.ms)],
+      ['补算抛竿', `${num(o.casts)} 杆`],
+      ['金币', `+${num(o.gold)}`],
+      ['经验', `+${num(o.exp)}`],
+      ['鱼获', `${num(o.fish)} 条`],
+      ['最高稀有度', o.best ? `${RN(o.best.rarity)} · ${o.best.name}` : '—'],
+    ].map(([k, v]) => `<div class="sum-row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+    const el = document.createElement('div');
+    el.className = 'modal summary-modal';
+    el.innerHTML = `<div class="modal-card summary-card offline-card" role="dialog" aria-modal="true" aria-labelledby="off-title">
+      <div class="modal-head"><h2 id="off-title">离线结算</h2><button class="iconbtn" data-off="close" aria-label="关闭">×</button></div>
+      <p class="off-lead">你不在的时候，水边一直按 6 秒一杆在结算。</p>
+      <div class="sum-rows">${rows}</div>
+      <div class="modal-actions">
+        <button class="btn" data-off="log">看钓获记录</button>
+        <button class="btn primary" data-off="close">好</button>
+      </div>
+    </div>`;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-off]');
+      if (!b) { if (e.target === el) closeSummary(); return; }
+      const act = b.dataset.off;
+      closeSummary();
+      if (act === 'log') setTab('fish');
+    });
+    document.body.appendChild(el);
+    summaryEl = el;
+  }
+  // 统一的动作分发：点击委托与键盘快捷键共用
+  function handleAct(act, id, n, el) {
     const s = A.state;
 
     switch (act) {
@@ -1468,6 +1992,8 @@
           const r = A.stopRun('manual');
           if (r.ok) {
             pushFeed({ type: 'sys', text: `收杆：本轮 ${num(r.summary.casts)} 杆 · +${num(r.summary.gold)} 金 · +${num(r.summary.exp)} 经验 · 鱼 ${num(r.summary.fish)} 条`, cls: 'good' });
+            // 有实际产出才弹小结卡，空轮不打扰
+            if (r.summary.casts > 0) showSummary(r.summary);
           }
         } else {
           const r = A.startRun();
@@ -1475,6 +2001,7 @@
           else toast(r.msg, false);
         }
         updateHud();
+        updateTitle();
         updateFishBar();
         return;
       }
@@ -1484,12 +2011,62 @@
 
       case 'sell': after(A.sellFish(id, n || null)); return;
       case 'sellAll': after(A.sellFish('all')); return;
-      case 'autosell': { const a = s.autoSell || (s.autoSell = { on: false, maxRarity: 'fine' }); a.on = !a.on; A.save(); toast('自动出售已' + (a.on ? '开启：优秀及以下鱼获将直接卖出' : '关闭')); render(); return; }
-      case 'bagsel': view.bagSelected[id] = !view.bagSelected[id]; return;
+
+      // ---- V3.2.6 鱼篓：排序 / 搜索 / 多选 / 批量卖 ----
+      case 'bagsort': view.bagSort = id; view.bagLimit = 60; render(); return;
+      case 'bagmore': view.bagLimit += 60; render(); return;
+      case 'bagmulti': view.bagMulti = !view.bagMulti; if (!view.bagMulti) view.bagSel.clear(); render(); return;
+      case 'bagpick': {
+        const fid = id;
+        if (view.bagSel.has(fid)) view.bagSel.delete(fid); else view.bagSel.add(fid);
+        render();
+        return;
+      }
+      case 'bagselall': {
+        for (const it of bagList().slice(0, view.bagLimit)) view.bagSel.add(it.def.id);
+        render();
+        return;
+      }
+      case 'bagselnone': view.bagSel.clear(); render(); return;
       case 'bagsell': {
-        let gold = 0, count = 0;
-        Object.keys(view.bagSelected).forEach(fid => { if (view.bagSelected[fid]) { const r = A.sellFish(fid); if (r.ok) { gold += r.gold; count += r.count; } } });
-        view.bagSelected = {}; toast(count ? `卖出 ${num(count)} 条鱼，获得 ${cn(gold)} 金` : '未选择鱼获', count > 0); updateHud(); render(); return;
+        const ids = [...view.bagSel];
+        const r = A.sellFishMany(ids);
+        toast(r.msg, r.ok);
+        if (r.ok) {
+          view.bagSel.clear();
+          updateHud();
+          render();
+        }
+        return;
+      }
+
+      // ---- V3.2.6 图鉴：稀有度筛选 / 搜索 / 加载更多 ----
+      case 'codexrarity': view.codexRarity = id; view.codexLimit = 60; render(); return;
+      case 'codexmore': view.codexLimit += 60; render(); return;
+
+      // ---- V3.2.7 自动出售 / 传奇鱼获 ----
+      case 'autosell': {
+        const r = A.setAutoSell(n || 0);
+        toast(r.msg, r.ok);
+        updateHud();
+        render();
+        return;
+      }
+      case 'legendclear': {
+        if (!view.confirmLegend) {
+          view.confirmLegend = true;
+          render();
+          toast('再点一次会清空全部传奇鱼获记录', false);
+          setTimeout(() => {
+            if (view.confirmLegend) { view.confirmLegend = false; if (view.tab === 'ach') render(); }
+          }, 4000);
+          return;
+        }
+        view.confirmLegend = false;
+        const r = A.clearLegend();
+        toast(r.msg, r.ok);
+        render();
+        return;
       }
 
       case 'buyrod': after(A.buyRod(id)); return;
@@ -1527,7 +2104,6 @@
       case 'resetstats': after(A.resetStats()); return;
 
       case 'codexBiome': view.codexBiome = id; render(); return;
-      case 'codexRarity': view.codexRarity = id; render(); return;
 
       case 'qperiod': view.questPeriod = id; render(); return;
       case 'qreroll': after(A.rerollQuests(id)); return;
@@ -1546,12 +2122,33 @@
       case 'fragex': after(A.fragmentToRelic(view.shopQty.frag || 1)); return;
 
       case 'theme': toggleTheme(); return;
-      case 'sound': { const on = !soundOn(); try { localStorage.setItem('arcane-sound', on ? '1' : '0'); } catch (_) {} toast(`稀有鱼提示音已${on ? '开启' : '关闭'}`); return; }
+      case 'sound': {
+        const on = !soundOn();
+        setSound(on);
+        applySoundBtn();
+        if (view.tab === 'more') render();
+        toast(on ? '提示音已开启，钓到稀有鱼会响' : '提示音已关闭', true);
+        if (on) playChime('rare');
+        return;
+      }
+      case 'quickexport': {
+        const str = A.exportSave();
+        const box = $('savebox');
+        if (box) box.value = str;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(str).then(
+            () => toast('存档已复制到剪贴板（Ctrl+S 也可以）', true),
+            () => toast('已生成存档串，请到「更多 → 存档」手动复制', true),
+          );
+        } else {
+          toast('已生成存档串，请到「更多 → 存档」手动复制', true);
+        }
+        return;
+      }
       case 'checkin': after(A.checkin()); return;
 
       case 'export': {
         const str = A.exportSave();
-        try { const k = 'arcane-text-backups'; const all = JSON.parse(localStorage.getItem(k) || '[]'); all.unshift({ at: Date.now(), data: str }); localStorage.setItem(k, JSON.stringify(all.slice(0, 3))); } catch (_) {}
         const box = $('savebox');
         if (box) box.value = str;
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1598,29 +2195,222 @@
         return;
       }
     }
-  });
+  }
 
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-act="shopqty"]');
-    if (!el) return;
-    view.shopQty[el.dataset.id] = Number(el.value) || 1;
-    render();
+    if (el) {
+      view.shopQty[el.dataset.id] = Number(el.value) || 1;
+      render();
+      return;
+    }
+    // 多选复选框
+    const pick = e.target.closest('[data-act="bagpick"]');
+    if (pick) {
+      const fid = pick.dataset.id;
+      if (pick.checked) view.bagSel.add(fid); else view.bagSel.delete(fid);
+      render();
+    }
   });
-  document.addEventListener('input', (e) => { const el = e.target; if (el && el.dataset.act === 'bagsearch') { view.bagSearch = el.value; render(); } });
-  document.addEventListener('change', (e) => { const el = e.target; if (el && el.dataset.act === 'bagsort') { view.bagSort = el.value; render(); } });
-  document.addEventListener('contextmenu', (e) => { const row = e.target.closest('[data-fish-id]'); if (!row) return; e.preventDefault(); const id = row.dataset.fishId; const a = prompt('鱼篓操作：输入 1、10、all，或 codex 查看图鉴', '1'); if (a === 'codex') { view.codexBiome = A.fishById.get(id).b; setTab('codex'); } else if (a === '1' || a === '10' || a === 'all') { const r = A.sellFish(id, a === 'all' ? null : Number(a)); toast(r.msg, r.ok); updateHud(); render(); } });
+
+  // 搜索框：输入即过滤（重绘后自动把焦点与光标放回搜索框）
+  function bindSearch(inputId, apply, keepFocus) {
+    let timer = null;
+    document.addEventListener('input', (e) => {
+      if (!e.target || e.target.id !== inputId) return;
+      const val = e.target.value;
+      const pos = e.target.selectionStart;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        apply(val);
+        render();
+        const box = $(inputId);
+        if (box) {
+          box.focus();
+          if (keepFocus && pos != null) { try { box.setSelectionRange(pos, pos); } catch (err) { /* 忽略 */ } }
+        }
+      }, 160);
+    });
+  }
+
+  // 鱼篓 / 图鉴的右键菜单
+  let ctxEl = null;
+  function closeCtx() {
+    if (ctxEl && ctxEl.parentNode) ctxEl.parentNode.removeChild(ctxEl);
+    ctxEl = null;
+  }
+  function openCtx(x, y, fishId) {
+    closeCtx();
+    const def = A.fishById.get(fishId);
+    if (!def) return;
+    const el = document.createElement('div');
+    el.className = 'ctx-menu';
+    el.innerHTML =
+      `<div class="ctx-title">${esc(def.n)} <span class="r-${def.r}">${RN(def.r)}</span></div>` +
+      `<button data-ctx-act="sell" data-n="1">卖 1 条</button>` +
+      `<button data-ctx-act="sell" data-n="10">卖 10 条</button>` +
+      `<button data-ctx-act="sell" data-n="0">全卖</button>` +
+      `<button data-ctx-act="dex">在图鉴中查看</button>`;
+    el.style.left = Math.min(x, window.innerWidth - 180) + 'px';
+    el.style.top = Math.min(y, window.innerHeight - 190) + 'px';
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-ctx-act]');
+      if (!b) return;
+      const act = b.dataset.ctxAct;
+      closeCtx();
+      if (act === 'sell') {
+        after(A.sellFish(fishId, Number(b.dataset.n) || null));
+      } else if (act === 'dex') {
+        view.codexBiome = def.b;
+        view.codexRarity = 'all';
+        view.codexQuery = '';
+        view.codexLimit = 600;
+        setTab('codex');
+      }
+    });
+    document.body.appendChild(el);
+    ctxEl = el;
+  }
+  document.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('[data-ctx]');
+    if (!row) { closeCtx(); return; }
+    e.preventDefault();
+    openCtx(e.clientX, e.clientY, row.dataset.ctx);
+  });
+  document.addEventListener('click', (e) => {
+    if (ctxEl && !e.target.closest('.ctx-menu')) closeCtx();
+  });
+  window.addEventListener('resize', closeCtx);
+  window.addEventListener('scroll', closeCtx, true);
+
+  // ---------- 标签页标题：跟着钓鱼状态走，稀有鱼闪一下 ----------
+  const BASE_TITLE = '奥术摸鱼大师 · 文字版';
+  let titleTimer = null;
+  let flashTimer = null;
+  function updateTitle() {
+    const s = A.state;
+    if (!s || !s.run) {
+      if (document.title !== BASE_TITLE) document.title = BASE_TITLE;
+      return;
+    }
+    const done = s.run.totalCasts - s.run.remaining;
+    const t = `钓鱼中 ${done}/${s.run.totalCasts} · 奥术摸鱼大师`;
+    if (document.title !== t) document.title = t;
+  }
+  // 钓到神话及以上时把标题闪 4 次，挂在后台也能一眼看到
+  function flashTitle(name, rarityName) {
+    clearInterval(flashTimer);
+    let n = 0;
+    const label = `★ ${rarityName} ${name}`;
+    flashTimer = setInterval(() => {
+      document.title = n % 2 === 0 ? label : BASE_TITLE;
+      n += 1;
+      if (n >= 6) {
+        clearInterval(flashTimer);
+        updateTitle();
+      }
+    }, 700);
+  }
+
+  // ---------- 提示音（默认关闭，WebAudio 合成，不加载音频文件） ----------
+  const SOUND_KEY = 'arcane-sound';
+  let audioCtx = null;
+  function soundOn() {
+    try { return localStorage.getItem(SOUND_KEY) === '1'; } catch (e) { return false; }
+  }
+  function setSound(on) {
+    try { localStorage.setItem(SOUND_KEY, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  }
+  function playChime(kind) {
+    if (!soundOn()) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const notes = kind === 'mythic' ? [880, 1174.7, 1568] : [659.3, 987.8];
+      notes.forEach((f, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0, now + i * 0.12);
+        gain.gain.linearRampToValueAtTime(0.18, now + i * 0.12 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.45);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now + i * 0.12);
+        osc.stop(now + i * 0.12 + 0.5);
+      });
+    } catch (e) { /* 浏览器不支持就静默 */ }
+  }
+
+  // 顶栏声音开关：图标与 aria 状态跟着走
+  function applySoundBtn() {
+    const btn = $('sound-btn');
+    if (!btn) return;
+    const on = soundOn();
+    btn.innerHTML = ic(on ? 'soundOn' : 'soundOff');
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-label', on ? '关闭提示音' : '开启提示音');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? '提示音：开（稀有鱼会响）' : '提示音：关（点击开启）';
+  }
 
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); document.querySelector('[data-act="export"]').click(); return; }
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) { if (e.code === 'Space') { e.preventDefault(); document.querySelector('[data-act="toggleRun"]')?.click(); return; } if (/^[1-9]$/.test(e.key) && TABS[Number(e.key)-1]) { setTab(TABS[Number(e.key)-1].id); return; } }
+    const tag = (e.target && e.target.tagName) || '';
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+
     if (e.key === 'Escape') {
       const modal = $('rename-modal');
       const pack = $('pack-modal');
-      if (modal && !modal.hidden) closeRename();
+      if (ctxEl) closeCtx();
+      else if (summaryEl) closeSummary();
+      else if (modal && !modal.hidden) closeRename();
       else if (pack && !pack.hidden) closePack();
       else if (view.drawerOpen) toggleDrawer(false);
+      return;
     }
-    if (e.key === 'Enter' && e.target && e.target.id === 'rename-input') saveRename();
+    if (e.key === 'Enter' && e.target && e.target.id === 'rename-input') { saveRename(); return; }
+
+    // Ctrl/Cmd + S：直接导出存档
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      const str = A.exportSave();
+      const box = $('savebox');
+      if (box) box.value = str;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(
+          () => toast('存档已复制到剪贴板', true),
+          () => toast('已生成存档串，请到「更多 → 存档」手动复制', true),
+        );
+      } else {
+        toast('已生成存档串，请到「更多 → 存档」手动复制', true);
+      }
+      return;
+    }
+
+    if (typing) return;
+
+    // 弹窗打开时不吃快捷键，避免误触
+    const anyModal = summaryEl || ctxEl ||
+      ($('rename-modal') && !$('rename-modal').hidden) ||
+      ($('pack-modal') && !$('pack-modal').hidden);
+    if (anyModal) return;
+
+    // 空格：开始 / 收杆
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      handleAct('toggleRun');
+      return;
+    }
+    // 1–9：切页（按侧栏顺序）
+    if (/^[1-9]$/.test(e.key)) {
+      const idx = Number(e.key) - 1;
+      const flat = NAV.flatMap((g) => g.items);
+      const target = flat[idx];
+      if (target) { e.preventDefault(); setTab(target.id); }
+    }
   });
 
   $('rename-modal').addEventListener('click', (e) => {
@@ -1645,8 +2435,8 @@
       if (view.tab === 'fish') updateFishBar();
       if (view.tab === 'quest') render();
     }
-    updateDocumentTitle();
     updateHud();
+    updateTitle();
     if (view.tab === 'fish') updateFishBar();
   }
 
@@ -1657,6 +2447,18 @@
     const had = A.load();
     A.masteryNode(A.state.biome);
     A.ensureQuests(Date.now());
+    A.ensureDailyQuest(Date.now());
+    // 重载后没有本次会话的鱼获记录时，用最近一条传奇留档填充「最新鱼获」，避免空卡
+    if (!latestItem && A.state.legend && A.state.legend.length) {
+      const l = A.state.legend[0];
+      const def = A.fishById.get(l.id);
+      if (def) {
+        latestItem = {
+          kind: 'fish', rarity: l.rarity, fish: def, biomeId: l.biomeId,
+          quantity: l.qty, gold: null, exp: null, legacy: true,
+        };
+      }
+    }
     refreshBadges();
     document.body.dataset.tab = view.tab;
 
@@ -1673,14 +2475,25 @@
           const exp = res.results.reduce((a, r) => a + r.exp, 0);
           const fish = res.results.reduce((a, r) => a + (r.fish ? r.quantity : 0), 0);
           pushFeed({ type: 'sys', text: `离线结算 ${num(res.casts)} 杆 · +${num(gold)} 金 · +${num(exp)} 经验 · 鱼 ${num(fish)} 条`, cls: 'good' });
+          let best = null;
           for (const r of res.results) {
             pushFeed({ type: 'catch', r });
+            if (r.rarity && (!best || RI(r.rarity) > RI(best.rarity))) {
+              best = { rarity: r.rarity, name: r.kind === 'fish' ? r.fish.n : r.kind === 'gear' ? r.gear.name : '遗物' };
+            }
             if (RI(r.rarity) >= 5) {
               const nm = r.kind === 'fish' ? r.fish.n : r.kind === 'gear' ? r.gear.name : '遗物';
               toast(`★ ${RN(r.rarity)}　${nm}`, true);
             }
           }
           if (res.ended) pushFeed({ type: 'sys', text: `这一轮 ${num(before.totalCasts)} 杆已钓完`, cls: 'good' });
+          // 离线结算卡片：杆数 / 金币 / 经验 / 鱼获 / 最高稀有度
+          showOfflineCard({
+            casts: res.casts,
+            ms: res.casts * A.CAST_INTERVAL_MS,
+            gold, exp, fish, best,
+          });
+          if (RI(best && best.rarity) >= 6) playChime(RI(best.rarity) >= 7 ? 'mythic' : 'rare');
         }
       }
       if (A.state.checkin.last !== A.today()) {
@@ -1692,6 +2505,10 @@
     renderDock();
     render();
     updateHud();
+    updateTitle();
+    applySoundBtn();
+    bindSearch('bag-search', (v) => { view.bagQuery = v; view.bagLimit = 60; }, true);
+    bindSearch('codex-search', (v) => { view.codexQuery = v; view.codexLimit = 60; }, true);
     setInterval(loop, 250);
     setInterval(() => A.save(), 5000);
     window.addEventListener('beforeunload', () => A.save());

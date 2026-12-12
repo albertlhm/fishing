@@ -70,7 +70,22 @@
 
   // 专精（mastery.ts）
   const MASTERY_RARITIES = RARITY_ORDER.slice();
-  const MASTERY_BASE = { common: 100, uncommon: 75, fine: 50, rare: 30, epic: 15, legendary: 8, mythic: 4, exotic: 2, arcane: 1 };
+  const MASTERY_BASE = { common: 2500, uncommon: 1500, fine: 750, rare: 300, epic: 75, legendary: 25, mythic: 10, exotic: 2, arcane: 1 };
+
+  // 每日专精任务（V3.2.7）：每天指定一条目标鱼，钓够数量给 1 点专精点。
+  // 每张图各稀有度的鱼种数是固定的（12 普通 / 10 罕见 / 8 精良 / 8 稀有 / 8 史诗 / 各 5 高阶），
+  // 按「一轮约 200 杆」反推出可达成的数量；神话以上一天一两条根本不现实，所以只抽前四档。
+  const DAILY_RARITIES = ['common', 'uncommon', 'fine', 'rare'];
+  const DAILY_NEED = { common: 10, uncommon: 6, fine: 4, rare: 2 };
+  const DAILY_REWARD_POINTS = 1;
+
+  // 收藏奖励（V3.2.7）：集齐某张图鉴的全部鱼种 → 一次性遗物 + 该图永久金币 / 经验加成 + 专属称号
+  const COLLECTION_BONUS_BP = 300;      // 每张图集齐：金币 +3%、经验 +3%
+  const COLLECTION_RELICS_STEP = 50;    // 第 1 张图 50 遗物，第 2 张 100，依次递增
+
+  // 传奇鱼获记录：神话及以上留档，可回看时间与水域
+  const LEGEND_MIN_RARITY = 6;
+  const LEGEND_MAX = 200;
 
   // 签到（constants.ts DAILY_CHECKIN_REWARDS）
   const CHECKIN_REWARDS = [
@@ -408,20 +423,17 @@
       baits: {},
       // 全局自动补饵：开启后所有付费鱼饵用完都自动买 qty 个，不再切回基础饵
       baitAuto: { on: false, qty: 100 },
-      autoSell: { on: false, maxRarity: 'fine' },
-      activities: { day: '', bounty: 0, bountyDone: false, commissionBiome: '', commission: 0, commissionDone: false, week: '', seasonFish: 0, seasonDone: false, streak: 0, bestStreak: 0 },
       fish: {},
       codex: {},
       gear: [],
       gearSeq: 1,
       equipped: {},
       mastery: {},
-      metrics: { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} },
       pity: { exCur: 0, exMax: 0, arCur: 0, arMax: 0 },
       casts: 0, totalFish: 0, totalGear: 0, totalChests: 0, totalRelicDrops: 0,
       checkin: { last: null, cycle: 1 },
       run: null,
-      history: { best: null, catches: [], offline: null, collectionReward: {} },
+      history: { best: null },
       // 任务 / 成就 / 天赋 / 泰坦鱼
       quests: {},
       ach: {},
@@ -430,6 +442,13 @@
       fishValue: {},
       // 遗物商店：生效中的增益 + 本周兑换记录（按周 key 存，跨周自动失效）
       shop: { buffs: [], exchange: {} },
+      // V3.2.7：每日专精任务 / 任务额外给的专精点 / 收藏奖励 / 自动出售 / 鱼获对比 / 传奇鱼获
+      dailyQuest: null,
+      talentExtra: 0,
+      collections: {},
+      autoSell: 0,
+      fishBest: {},
+      legend: [],
       tally: newTally(),
     };
   }
@@ -440,6 +459,13 @@
       relicsTotal: 0, rodLevelsGained: 0, loginDays: 0, lastDay: null,
       weatherCasts: {}, baitCasts: {}, biomeCasts: {},
       firstLegendary: 0, firstMythic: 0, firstExotic: 0, firstArcane: 0,
+      // 统计页用：累计产出与各水域产出（V3.2.6 新增，旧档自动补齐）
+      totalGold: 0, totalExp: 0, activeMs: 0,
+      biomeGold: {}, biomeExp: {}, biomeFish: {},
+      rarityFish: {},
+      // V3.2.7：自动出售掉的鱼（数量与折算金币），统计页单独显示
+      autoSoldCount: 0, autoSoldGold: 0,
+      dailyQuestDone: 0,
     };
   }
 
@@ -482,6 +508,47 @@
   function shopState() {
     if (!state.shop) state.shop = normalizeShop(null);
     return state.shop;
+  }
+
+  // 旧档兼容：自动出售阈值（0 = 关闭；N = 稀有度索引小于 N 的鱼获直接折算金币）
+  function normalizeAutoSell(raw) {
+    const n = Math.floor(Number(raw));
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(RARITY_ORDER.length, n);
+  }
+
+  // 旧档兼容：每日专精任务记录，字段不全就当没有（第二天会重新抽）
+  function normalizeDailyQuest(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.fishId || !raw.key) return null;
+    const need = Math.max(1, Math.floor(Number(raw.need) || 1));
+    return {
+      key: String(raw.key),
+      fishId: String(raw.fishId),
+      name: String(raw.name || ''),
+      rarity: RARITY_ORDER.indexOf(raw.rarity) >= 0 ? raw.rarity : 'common',
+      biomeId: String(raw.biomeId || ''),
+      need,
+      prog: Math.max(0, Math.min(need, Math.floor(Number(raw.prog) || 0))),
+      done: Boolean(raw.done),
+      doneAt: Number(raw.doneAt) || 0,
+    };
+  }
+
+  // 旧档兼容：传奇鱼获只保留字段完整的条目
+  function normalizeLegend(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((x) => x && typeof x === 'object' && x.id && RARITY_ORDER.indexOf(x.rarity) >= LEGEND_MIN_RARITY)
+      .slice(0, LEGEND_MAX)
+      .map((x) => ({
+        id: String(x.id),
+        name: String(x.name || ''),
+        rarity: x.rarity,
+        biomeId: String(x.biomeId || ''),
+        at: Number(x.at) || 0,
+        qty: Math.max(1, Math.floor(Number(x.qty) || 1)),
+        unit: Math.max(0, Math.floor(Number(x.unit) || 0)),
+      }));
   }
 
   // 生效中的增益：同 id 可续期（购买时叠加时长），过期不生效
@@ -599,20 +666,34 @@
         state.quests = parsed.quests && typeof parsed.quests === 'object' ? parsed.quests : {};
         state.ach = parsed.ach && typeof parsed.ach === 'object' ? parsed.ach : {};
         state.talents = parsed.talents && typeof parsed.talents === 'object' ? parsed.talents : {};
-        state.metrics = Object.assign({ startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} }, parsed.metrics || {});
-        state.metrics.rarity = state.metrics.rarity || {}; state.metrics.biome = state.metrics.biome || {};
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
         state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
-        state.autoSell = Object.assign({ on: false, maxRarity: 'fine' }, parsed.autoSell || {});
-        state.activities = Object.assign(newState().activities, parsed.activities || {});
-        state.history = Object.assign({ best: null, catches: [], offline: null, collectionReward: {} }, parsed.history || {});
-        state.history.catches = Array.isArray(state.history.catches) ? state.history.catches : []; state.history.collectionReward = state.history.collectionReward || {};
         state.tally = Object.assign(newTally(), parsed.tally || {});
         state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
         state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
         state.tally.biomeCasts = (parsed.tally && parsed.tally.biomeCasts) || {};
+        state.tally.biomeGold = (parsed.tally && parsed.tally.biomeGold) || {};
+        state.tally.biomeExp = (parsed.tally && parsed.tally.biomeExp) || {};
+        state.tally.biomeFish = (parsed.tally && parsed.tally.biomeFish) || {};
+        state.tally.rarityFish = (parsed.tally && parsed.tally.rarityFish) || {};
+        state.tally.totalGold = (parsed.tally && parsed.tally.totalGold) || 0;
+        state.tally.totalExp = (parsed.tally && parsed.tally.totalExp) || 0;
+        state.tally.activeMs = (parsed.tally && parsed.tally.activeMs) || 0;
+        state.tally.autoSoldCount = (parsed.tally && parsed.tally.autoSoldCount) || 0;
+        state.tally.autoSoldGold = (parsed.tally && parsed.tally.autoSoldGold) || 0;
+        state.tally.dailyQuestDone = (parsed.tally && parsed.tally.dailyQuestDone) || 0;
+        // V3.2.7 字段：只增不改，旧档缺什么补什么
+        state.dailyQuest = normalizeDailyQuest(parsed.dailyQuest);
+        state.talentExtra = Math.max(0, Math.floor(Number(parsed.talentExtra) || 0));
+        state.collections = parsed.collections && typeof parsed.collections === 'object' ? parsed.collections : {};
+        state.autoSell = normalizeAutoSell(parsed.autoSell);
+        state.fishBest = parsed.fishBest && typeof parsed.fishBest === 'object' ? parsed.fishBest : {};
+        state.legend = normalizeLegend(parsed.legend);
         noteLogin();
+        // 老档可能在本版本之前就集齐过某张图：补发一次收藏奖励
+        const backfill = checkCollections();
+        if (backfill.length) save();
         return true;
       }
     } catch (e) { /* 存档损坏则新建 */ }
@@ -643,6 +724,88 @@
     return out;
   }
 
+  // ---------- 统计总览（统计页用，全部来自存档，不做额外采集） ----------
+  function statsOverview() {
+    const s = state;
+    const t = s.tally;
+    // 累计有效游玩时长：抛竿数 × 6 秒（离线补算也计入），旧档没有 activeMs 时用它兜底
+    const activeMs = Math.max(t.activeMs || 0, (s.casts || 0) * CAST_INTERVAL_MS);
+    const hours = activeMs / 3600000;
+    // 旧档没有 totalGold / totalExp：用「当前配置的理论单杆收益 × 累计抛竿」估算，
+    // 并在 estimated 标记里告诉 UI 这不是实测值
+    const theory = theoryPerCast();
+    const estimated = !t.totalGold && !t.totalExp && (s.casts || 0) > 0;
+    const goldTotal = t.totalGold || Math.round(theory.gold * (s.casts || 0));
+    const expTotal = t.totalExp || Math.round(theory.exp * (s.casts || 0));
+    const perHour = (v) => (hours > 0.0001 ? v / hours : 0);
+
+    const rarity = RARITY_ORDER.map((r) => ({ rarity: r, qty: t.rarityFish[r] || 0 }));
+    const raritySum = rarity.reduce((a, x) => a + x.qty, 0);
+
+    const biomes = D.biomes.map((b) => {
+      const casts = t.biomeCasts[b.id] || 0;
+      const gold = t.biomeGold[b.id] || 0;
+      const exp = t.biomeExp[b.id] || 0;
+      const fish = t.biomeFish[b.id] || 0;
+      return {
+        id: b.id, name: b.name, unlocked: Boolean(s.unlocked[b.id]),
+        casts, gold, exp, fish,
+        goldPerCast: casts > 0 ? gold / casts : 0,
+        expPerCast: casts > 0 ? exp / casts : 0,
+      };
+    }).filter((x) => x.casts > 0 || x.unlocked)
+      .sort((a, b) => b.gold - a.gold || b.casts - a.casts);
+
+    return {
+      casts: s.casts, hours, activeMs,
+      goldTotal, expTotal, estimated,
+      goldPerHour: perHour(goldTotal), expPerHour: perHour(expTotal),
+      goldPerCast: s.casts > 0 ? goldTotal / s.casts : theory.gold,
+      expPerCast: s.casts > 0 ? expTotal / s.casts : theory.exp,
+      onlineCasts: t.onlineCasts || 0, offlineCasts: t.offlineCasts || 0,
+      rarity, raritySum, biomes,
+      totalFish: s.totalFish || 0,
+      totalGear: s.totalGear || 0,
+      totalChests: s.totalChests || 0,
+      totalRelics: t.relicsTotal || 0,
+      loginDays: t.loginDays || 0,
+      // V3.2.7：自动出售掉的鱼（不进鱼篓，但计入累计产出）
+      autoSoldCount: t.autoSoldCount || 0,
+      autoSoldGold: t.autoSoldGold || 0,
+      autoSell: s.autoSell || 0,
+      dailyQuestDone: t.dailyQuestDone || 0,
+      legendCount: (s.legend || []).length,
+      collectionsDone: Object.keys(s.collections || {}).length,
+    };
+  }
+
+  // 当前配置下的理论单杆收益（旧档没有历史累计时用来兜底，避免统计页全是 0）
+  function theoryPerCast() {
+    const s = state;
+    const biome = biomeById.get(s.biome);
+    if (!biome) return { gold: 0, exp: 0 };
+    const eff = effectiveStats();
+    const { weather } = weatherFor(s.biome, Date.now());
+    const tb = talentBonuses();
+    const mBonus = masteryBonus(s.biome);
+    const isGilded = Boolean(weather.goldBonus);
+    const enduranceGoldBonus = Math.floor(Math.max(0, eff.endurance) / 150) * 5;
+    const intelligenceGoldBonus = Math.floor(Math.max(0, eff.intelligence) / 150) * 5;
+    const wGoldMin = weather.goldBonus ? weather.goldBonus[0] : 0;
+    const wGoldMax = weather.goldBonus ? weather.goldBonus[1] : 0;
+    const gMin = Math.floor(biome.goldMin * biome.mult) + enduranceGoldBonus + wGoldMin +
+      tb.goldMin + (isGilded ? tb.gildedMin : 0);
+    const gMax = Math.floor(biome.goldMax * biome.mult) + intelligenceGoldBonus + wGoldMax +
+      tb.goldMax + (isGilded ? tb.gildedMax : 0);
+    const goldAvg = (gMin + gMax) / 2;
+    const gold = goldAvg * (1 + mBonus.goldBp / 10000);
+    // 经验：按各稀有度等概率粗估倍率，只用于展示量级
+    const intelMult = 1 + Math.min(10, Math.max(0, eff.intelligence) / 100);
+    const xpMult = 1 + mBonus.xpBp / 10000 + tb.xpBp / 10000 + activeBuffs().expBp / 10000;
+    const exp = 6.75 * levelMultiplier(s.level) * 1.05 * xpMult * weather.xp * intelMult;
+    return { gold, exp };
+  }
+
   function stats() {
     const rs = rodStats(state);
     const gs = { strength: 0, intelligence: 0, luck: 0, endurance: 0 };
@@ -661,11 +824,10 @@
   function effectiveStats() {
     const t = stats().total;
     const b = activeBuffs();
-    const setCount = Object.values(state.equipped).filter(Boolean).length;
     return {
-      strength: Math.floor(Math.max(0, t.strength + (setCount >= 4 ? 8 : 0)) * (1 + b.strengthBp / 10000)),
-      intelligence: Math.floor(Math.max(0, t.intelligence + (setCount >= 6 ? 8 : 0))),
-      luck: Math.floor(Math.max(0, t.luck + (setCount >= 2 ? 8 : 0)) * (1 + b.luckBp / 10000)),
+      strength: Math.floor(Math.max(0, t.strength) * (1 + b.strengthBp / 10000)),
+      intelligence: Math.floor(Math.max(0, t.intelligence)),
+      luck: Math.floor(Math.max(0, t.luck) * (1 + b.luckBp / 10000)),
       endurance: Math.floor(Math.max(0, t.endurance)),
     };
   }
@@ -702,25 +864,200 @@
       goldBp += node[r].lv * bp;
       minLevel = Math.min(minLevel, node[r].lv);
     }
-    return { xpBp, goldBp, level: Number.isFinite(minLevel) ? minLevel : 0 };
+    // 集齐该图全部鱼种的永久加成（V3.2.7），与专精加成叠加
+    const collBp = state.collections && state.collections[biomeId] ? COLLECTION_BONUS_BP : 0;
+    return {
+      xpBp: xpBp + collBp,
+      goldBp: goldBp + collBp,
+      level: Number.isFinite(minLevel) ? minLevel : 0,
+      collBp,
+    };
   }
 
+  // 专精进度：同一稀有度的任意鱼都计入（原版是玩家手动把鱼篓里的鱼投进专精目标，
+  // 静态版等价为自动投入）。目标鱼仍作为「重点鱼」展示，不再限制只有它才能推进。
+  // 沿用原版「单稀有度不能领先该图最低等级 3 级」的限制，避免只刷普通鱼把天赋点刷爆。
   function addMasteryProgress(fishDef, qty) {
     const node = masteryNode(fishDef.b);
     const rarity = fishDef.r;
     const entry = node[rarity];
-    const target = masteryTargetFish(fishDef.b, rarity, entry.lv);
-    if (!target || target.id !== fishDef.id) return null;
+    if (!entry) return null;
+    let minLv = Infinity;
+    for (const r of MASTERY_RARITIES) minLv = Math.min(minLv, (node[r] && node[r].lv) || 0);
+    if (entry.lv >= minLv + 3) return null;
     entry.prog += qty;
     let completed = 0;
     let need = masteryRequired(rarity, entry.lv);
-    while (entry.prog >= need && entry.lv < 60) {
+    while (entry.prog >= need && entry.lv < 60 && entry.lv < minLv + 3) {
       entry.prog -= need;
       entry.lv += 1;
       completed += 1;
       need = masteryRequired(rarity, entry.lv);
     }
+    // 到达领先上限后不再累积，避免「差一点却永远不动」
+    if (entry.lv >= minLv + 3) entry.prog = Math.min(entry.prog, need);
     return completed ? { rarity, completed, lv: entry.lv } : null;
+  }
+
+  // ================= 每日专精任务（V3.2.7）=================
+  // 每天从「已解锁水域 × 普通~史诗」里抽一条目标鱼，钓够数量给 1 点专精点。
+  // 用「日期 + 存档创建时间」做哈希，同一天刷新页面拿到的是同一条，不会刷任务。
+  function pickDailyTarget(nowMs) {
+    const unlocked = unlockedSet();
+    const pool = [];
+    for (const bid of unlocked) {
+      for (const r of DAILY_RARITIES) {
+        const list = fishPool.get(bid + ':' + r) || [];
+        for (const f of list) pool.push(f);
+      }
+    }
+    if (!pool.length) return null;
+    const key = `${chinaDate(nowMs)}|${state.createdAt || 0}`;
+    const idx = Math.floor(firstPrngRoll(key) * pool.length) % pool.length;
+    return pool[idx];
+  }
+
+  function ensureDailyQuest(nowMs) {
+    const key = chinaDate(nowMs);
+    if (state.dailyQuest && state.dailyQuest.key === key && fishById.has(state.dailyQuest.fishId)) {
+      return state.dailyQuest;
+    }
+    const tgt = pickDailyTarget(nowMs);
+    if (!tgt) { state.dailyQuest = null; return null; }
+    state.dailyQuest = {
+      key,
+      fishId: tgt.id,
+      name: tgt.n,
+      rarity: tgt.r,
+      biomeId: tgt.b,
+      need: DAILY_NEED[tgt.r] || 20,
+      prog: 0,
+      done: false,
+      doneAt: 0,
+    };
+    save();
+    return state.dailyQuest;
+  }
+
+  // 每钓到一条鱼就推进一次；完成后立刻结算 1 点专精点
+  function progressDailyQuest(fishId, qty) {
+    const q = state.dailyQuest;
+    if (!q || q.done || q.fishId !== fishId || qty <= 0) return null;
+    q.prog = Math.min(q.need, q.prog + qty);
+    if (q.prog < q.need) return null;
+    q.done = true;
+    q.doneAt = Date.now();
+    state.talentExtra = (state.talentExtra || 0) + DAILY_REWARD_POINTS;
+    state.tally.dailyQuestDone = (state.tally.dailyQuestDone || 0) + 1;
+    return { name: q.name, rarity: q.rarity, points: DAILY_REWARD_POINTS, biomeId: q.biomeId };
+  }
+
+  function dailyQuestPublic(nowMs) {
+    const q = ensureDailyQuest(nowMs);
+    if (!q) return null;
+    const def = fishById.get(q.fishId);
+    const biome = biomeById.get(q.biomeId);
+    return {
+      key: q.key, fishId: q.fishId, name: q.name, rarity: q.rarity,
+      biomeId: q.biomeId, biomeName: biome ? biome.name : '',
+      need: q.need, prog: q.prog, done: q.done, doneAt: q.doneAt,
+      price: def ? def.p : 0,
+      desc: def ? def.d : '',
+      points: DAILY_REWARD_POINTS,
+      totalDone: state.tally.dailyQuestDone || 0,
+      endsAt: periodInfoFor('daily', nowMs).endsAt,
+    };
+  }
+
+  // ================= 收藏奖励（V3.2.7）=================
+  // 集齐一张图的全部鱼种 → 一次性遗物 + 该图永久金币/经验加成 + 专属称号
+  function collectionState() {
+    return D.biomes.map((b, i) => {
+      const pool = fishByBiome.get(b.id) || [];
+      const rec = state.collections[b.id];
+      return {
+        id: b.id, name: b.name, index: i,
+        got: discoveredByBiome(b.id),
+        total: pool.length,
+        unlocked: Boolean(state.unlocked[b.id]),
+        done: Boolean(rec),
+        at: rec ? Number(rec.at) || 0 : 0,
+        relics: COLLECTION_RELICS_STEP * (i + 1),
+        bonusBp: COLLECTION_BONUS_BP,
+      };
+    });
+  }
+
+  // 只在「刚发现一个新鱼种」时调用，代价是遍历该图鱼种表（最多两百来条）
+  function checkCollection(biomeId) {
+    if (!biomeId || state.collections[biomeId]) return null;
+    const pool = fishByBiome.get(biomeId) || [];
+    if (!pool.length) return null;
+    if (discoveredByBiome(biomeId) < pool.length) return null;
+    const idx = D.biomes.findIndex((b) => b.id === biomeId);
+    const relics = COLLECTION_RELICS_STEP * (Math.max(0, idx) + 1);
+    state.collections[biomeId] = { at: Date.now(), relics };
+    state.relics += relics;
+    state.tally.relicsTotal = (state.tally.relicsTotal || 0) + relics;
+    const b = biomeById.get(biomeId);
+    return { id: biomeId, name: b ? b.name : biomeId, relics, bonusBp: COLLECTION_BONUS_BP, title: 'collect_' + biomeId };
+  }
+
+  // 旧档补发：一次性扫全部地图（只在 load 时跑一次）
+  function checkCollections() {
+    const out = [];
+    for (const b of D.biomes) {
+      const got = checkCollection(b.id);
+      if (got) out.push(got);
+    }
+    return out;
+  }
+
+  function collectionTitles() {
+    const out = [];
+    for (const b of D.biomes) {
+      if (!state.collections[b.id]) continue;
+      out.push({ id: 'collect_' + b.id, name: b.name + '全图鉴', from: '集齐本图鱼种', collect: true });
+    }
+    return out;
+  }
+
+  // 称号 id → 名字（内置称号查表，收藏称号按图名拼）
+  function titleName(id) {
+    if (!id) return null;
+    const t = TITLE_BY_ID.get(id);
+    if (t) return t.name;
+    if (String(id).indexOf('collect_') === 0) {
+      const b = biomeById.get(String(id).slice(8));
+      return b ? b.name + '全图鉴' : null;
+    }
+    return null;
+  }
+
+  // ================= 自动出售（V3.2.7）=================
+  // level = N 表示「稀有度索引 < N 的鱼获直接按卖价折算金币，不进鱼篓」。
+  // 图鉴、专精、鱼获数照常累计，只是省掉手动清理低阶鱼的动作。
+  function setAutoSell(level) {
+    const n = Math.max(0, Math.min(RARITY_ORDER.length, Math.floor(Number(level) || 0)));
+    state.autoSell = n;
+    save();
+    if (n === 0) return { ok: true, msg: '自动出售已关闭，所有鱼获进鱼篓。', level: n };
+    const names = RARITY_ORDER.slice(0, n).map((r) => RARITY_NAME[r]).join('、');
+    return { ok: true, msg: `自动出售已开启：${names}及以下直接折算金币。`, level: n };
+  }
+
+  // ================= 传奇鱼获（V3.2.7）=================
+  function legendPublic() {
+    return state.legend.map((x) => {
+      const b = biomeById.get(x.biomeId);
+      return Object.assign({}, x, { biomeName: b ? b.name : '未知水域' });
+    });
+  }
+
+  function clearLegend() {
+    state.legend = [];
+    save();
+    return { ok: true, msg: '传奇鱼获记录已清空。' };
   }
 
   // ---------- 抛竿 ----------
@@ -889,9 +1226,6 @@
     const t = s.tally;
     s.gold += r.gold;
     s.exp += r.exp;
-    const met = s.metrics || (s.metrics = { startedAt: Date.now(), gold: 0, exp: 0, rarity: {}, biome: {} });
-    met.gold += r.gold || 0; met.exp += r.exp || 0;
-    if (r.biomeId) met.biome[r.biomeId] = (met.biome[r.biomeId] || 0) + (r.fish ? r.quantity : 0);
     s.casts += 1;
     s.totalRelicDrops += r.relics > 0 ? 1 : 0;
     s.relics += r.relics;
@@ -905,41 +1239,62 @@
     if (r.biomeId) t.biomeCasts[r.biomeId] = (t.biomeCasts[r.biomeId] || 0) + 1;
     if (r.baitId) t.baitCasts[r.baitId] = (t.baitCasts[r.baitId] || 0) + 1;
 
+    // 统计页：累计产出与分水域 / 分稀有度产出
+    t.totalGold += r.gold;
+    t.totalExp += r.exp;
+    t.activeMs += CAST_INTERVAL_MS;
+    if (r.biomeId) {
+      t.biomeGold[r.biomeId] = (t.biomeGold[r.biomeId] || 0) + r.gold;
+      t.biomeExp[r.biomeId] = (t.biomeExp[r.biomeId] || 0) + r.exp;
+    }
+    // 稀有度分布只统计鱼获，避免把遗物 / 宝箱 / 装备算进去
+    if (r.fish) {
+      t.rarityFish[r.rarity] = (t.rarityFish[r.rarity] || 0) + r.quantity;
+      if (r.biomeId) t.biomeFish[r.biomeId] = (t.biomeFish[r.biomeId] || 0) + r.quantity;
+    }
+
     if (r.fish) {
       const f = r.fish;
       const prevQty = s.fish[f.id] || 0;
       const prevValue = s.fishValue[f.id];
       // 旧存档没有累计价值时，用基础单价补齐已有库存
       const base = prevValue == null ? f.p * prevQty : prevValue;
-      s.fish[f.id] = prevQty + r.quantity;
-      s.fishValue[f.id] = base + (r.unitSell || f.p) * r.quantity;
+      const unit = r.unitSell || f.p;
+      const firstTime = (s.codex[f.id] || 0) === 0;
+
+      // 鱼获对比：是否首次发现 / 单次数量最多 / 单条售价最高
+      const prevBest = s.fishBest[f.id];
+      const bestQty = prevBest && Number(prevBest.qty) > 0 ? prevBest.qty : 0;
+      const bestUnit = prevBest && Number(prevBest.unit) > 0 ? prevBest.unit : 0;
+      const badges = [];
+      if (firstTime) badges.push('first');
+      if (!firstTime && r.quantity > bestQty) badges.push('qty');
+      if (!firstTime && unit > bestUnit) badges.push('unit');
+      s.fishBest[f.id] = {
+        qty: Math.max(bestQty, r.quantity),
+        unit: Math.max(bestUnit, unit),
+        first: (prevBest && prevBest.first) || Date.now(),
+        times: ((prevBest && prevBest.times) || 0) + 1,
+      };
+      r.badges = badges;
+
+      // 自动出售：稀有度低于阈值的不进鱼篓，直接按卖价折算金币
+      const sellNow = (s.autoSell || 0) > RARITY_ORDER.indexOf(f.r);
+      if (sellNow) {
+        const gain = unit * r.quantity;
+        s.fish[f.id] = prevQty;
+        s.fishValue[f.id] = base;
+        s.gold += gain;
+        r.autoSold = { gold: gain, qty: r.quantity };
+        t.autoSoldGold = (t.autoSoldGold || 0) + gain;
+        t.autoSoldCount = (t.autoSoldCount || 0) + r.quantity;
+      } else {
+        s.fish[f.id] = prevQty + r.quantity;
+        s.fishValue[f.id] = base + unit * r.quantity;
+      }
+
       s.codex[f.id] = (s.codex[f.id] || 0) + r.quantity;
       s.totalFish += r.quantity;
-      met.rarity[f.r] = (met.rarity[f.r] || 0) + r.quantity;
-      s.history.catches.unshift({ id: f.id, name: f.n, rarity: f.r, biomeId: f.b, qty: r.quantity, gold: r.gold, at: Date.now() });
-      s.history.catches = s.history.catches.slice(0, 60);
-      const auto = s.autoSell || {};
-      if (auto.on && RI(f.r) <= RI(auto.maxRarity || 'fine')) {
-        const sellGold = (r.unitSell || f.p) * r.quantity;
-        s.fish[f.id] = Math.max(0, s.fish[f.id] - r.quantity);
-        s.fishValue[f.id] = Math.max(0, s.fishValue[f.id] - sellGold);
-        s.gold += sellGold; t.npcSold += r.quantity; met.gold += sellGold;
-        r.gold += sellGold; r.autoSold = sellGold;
-      }
-      const all = fishByBiome.get(f.b) || [];
-      if (all.length && all.every(x => s.codex[x.id] > 0) && !s.history.collectionReward[f.b]) { s.history.collectionReward[f.b] = true; s.relics += 100; r.collectionReward = 100; }
-      const a = s.activities || (s.activities = newState().activities);
-      const dayKey = today(); const weekKey = weekStartInfo().key;
-      if (a.day !== dayKey) { a.day = dayKey; a.bounty = 0; a.bountyDone = false; }
-      if (a.week !== weekKey) { a.week = weekKey; a.seasonFish = 0; a.seasonDone = false; }
-      const bountyId = D.fish[hashSeed(dayKey) % D.fish.length].id;
-      if (f.id === bountyId && !a.bountyDone) { a.bounty += r.quantity; if (a.bounty >= 10) { a.bountyDone = true; s.relics += 40; r.bountyReward = 40; } }
-      if (a.commissionBiome !== f.b) { a.commissionBiome = f.b; a.commission = 0; a.commissionDone = false; }
-      if (!a.commissionDone) { a.commission += r.quantity; if (a.commission >= 100) { a.commissionDone = true; s.relics += 60; r.commissionReward = 60; } }
-      if (!a.seasonDone) { a.seasonFish += r.quantity; if (a.seasonFish >= 500) { a.seasonDone = true; s.fragments += 12; r.seasonReward = 12; } }
-      if (rand() < 0.008) { s.fragments += 1; r.bottleReward = 1; }
-      a.streak += 1; a.bestStreak = Math.max(a.bestStreak || 0, a.streak);
-      if (a.streak % 20 === 0) { s.gold += 1000; r.streakReward = 1000; }
       const m = addMasteryProgress(f, r.quantity);
       if (m) r.mastery = m;
       if (f.r === 'legendary') t.firstLegendary = 1;
@@ -949,13 +1304,29 @@
       if (!s.history.best || RARITY_ORDER.indexOf(f.r) > RARITY_ORDER.indexOf(s.history.best.rarity)) {
         s.history.best = { id: f.id, name: f.n, rarity: f.r, at: Date.now() };
       }
+      // 每日专精任务进度（只认目标鱼）
+      const dq = progressDailyQuest(f.id, r.quantity);
+      if (dq) r.dailyQuest = dq;
+      // 传奇鱼获留档：神话及以上记下时间与水域，可在成就页回看
+      if (RARITY_ORDER.indexOf(f.r) >= LEGEND_MIN_RARITY) {
+        s.legend.unshift({
+          id: f.id, name: f.n, rarity: f.r,
+          biomeId: r.biomeId || '', at: Date.now(),
+          qty: r.quantity, unit,
+        });
+        if (s.legend.length > LEGEND_MAX) s.legend.length = LEGEND_MAX;
+      }
+      // 集齐该图全部鱼种 → 收藏奖励（只在发现新鱼种时检查，避免每杆都遍历鱼种表）
+      if (firstTime) {
+        const coll = checkCollection(r.biomeId);
+        if (coll) r.collection = coll;
+      }
     }
     if (r.gear) {
       s.gear.push(r.gear);
       s.totalGear += 1;
       // 自动装备：槽位空且属性更好时提示（不自动替换，保留玩家决策）
     }
-    if (!r.fish) { const a = s.activities || (s.activities = newState().activities); a.streak = 0; }
     // 升级
     let ups = 0;
     while (s.level < MAX_LEVEL && s.exp >= LEVEL_EXP(s.level)) {
@@ -1383,6 +1754,8 @@
       const t = TITLE_BY_ID.get(def.title);
       if (t && !out.some((x) => x.id === t.id)) out.push(Object.assign({ from: def.name }, t));
     }
+    // 收藏奖励称号（集齐某张图的全部鱼种）
+    for (const t of collectionTitles()) if (!out.some((x) => x.id === t.id)) out.push(t);
     return out;
   }
 
@@ -1402,7 +1775,10 @@
   }
 
   function talentState() {
-    const earned = masteryTotalLevels();
+    // 专精点来源：地图专精每升 1 级 1 点（原版）+ 每日专精任务 / 收藏奖励给的额外点数（V3.2.7）
+    const fromMastery = masteryTotalLevels();
+    const fromQuest = Math.max(0, state.talentExtra || 0);
+    const earned = fromMastery + fromQuest;
     let spent = 0;
     for (const rank of Object.values(state.talents)) spent += talentCostFor(rank || 0);
     const available = Math.max(0, earned - spent);
@@ -1419,7 +1795,11 @@
         blocked: rank >= t.max ? 'max' : !preOk ? 'pre' : available < step ? 'points' : null,
       };
     });
-    return { earned, spent, available, list, resetGold: TALENT_RESET_GOLD, resetRelics: TALENT_RESET_RELICS };
+    return {
+      earned, spent, available, fromMastery, fromQuest,
+      resetGold: TALENT_RESET_GOLD, resetRelics: TALENT_RESET_RELICS,
+      list,
+    };
   }
 
   function upgradeTalent(id) {
@@ -1594,6 +1974,31 @@
     s.tally.npcSold += n;
     save();
     return { ok: true, msg: `卖出 ${def.n} ×${fmt(n)}，获得 ${fmt(gold)} 金币。`, gold, count: n };
+  }
+
+  // 批量卖：ids 为鱼 id 数组，qty 为每种卖多少（不传则全卖）
+  function sellFishMany(ids, qty) {
+    const s = state;
+    if (!Array.isArray(ids) || !ids.length) return { ok: false, msg: '没有选中任何鱼。' };
+    let gold = 0; let count = 0; let kinds = 0;
+    for (const id of ids) {
+      const def = fishById.get(id);
+      const have = s.fish[id] || 0;
+      if (!def || !have) continue;
+      const n = Math.min(have, qty || have);
+      const stack = fishStackValue(id);
+      const gain = n >= have ? stack : Math.round((stack * n) / have);
+      s.fish[id] = have - n;
+      s.fishValue[id] = Math.max(0, stack - gain);
+      gold += gain;
+      count += n;
+      kinds += 1;
+    }
+    if (!kinds) return { ok: false, msg: '选中的鱼篓已经空了。' };
+    s.gold += gold;
+    s.tally.npcSold += count;
+    save();
+    return { ok: true, msg: `卖出 ${kinds} 种 · ${fmt(count)} 条，获得 ${fmt(gold)} 金币。`, gold, count, kinds };
   }
 
   function buyRod(id) {
@@ -1861,7 +2266,15 @@
       state.fishValue = parsed.fishValue || {};
       state.shop = normalizeShop(parsed.shop);
       state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
-      state.autoSell = Object.assign({ on: false, maxRarity: 'fine' }, parsed.autoSell || {});
+      state.tally.autoSoldCount = (parsed.tally && parsed.tally.autoSoldCount) || 0;
+      state.tally.autoSoldGold = (parsed.tally && parsed.tally.autoSoldGold) || 0;
+      state.tally.dailyQuestDone = (parsed.tally && parsed.tally.dailyQuestDone) || 0;
+      state.dailyQuest = normalizeDailyQuest(parsed.dailyQuest);
+      state.talentExtra = Math.max(0, Math.floor(Number(parsed.talentExtra) || 0));
+      state.collections = parsed.collections && typeof parsed.collections === 'object' ? parsed.collections : {};
+      state.autoSell = normalizeAutoSell(parsed.autoSell);
+      state.fishBest = parsed.fishBest && typeof parsed.fishBest === 'object' ? parsed.fishBest : {};
+      state.legend = normalizeLegend(parsed.legend);
       save();
       return { ok: true, msg: '存档已导入。' };
     } catch (e) {
@@ -1882,12 +2295,12 @@
     MASTERY_RARITIES, CHECKIN_REWARDS,
     fishById, fishPool, fishByBiome, biomeById, rodById, baitById, weatherById,
     get state() { return state; },
-    stats, effectiveStats, masteryNode, masteryRequired, masteryTargetFish, masteryBonus,
+    stats, statsOverview, effectiveStats, masteryNode, masteryRequired, masteryTargetFish, masteryBonus,
     weatherFor, currentWeather, fishRarityProbabilities, categoryProbabilities,
     maximumFishQuantity, computeRareFishHardPity, gearStatsAtLevel, gearUpgradeCost, qualityStarsFor,
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
     load, save, on, settle, startRun, stopRun, rename, normalizeName,
-    sellFish, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
+    sellFish, sellFishMany, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
     unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear, watersidePublic,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,
     fmt,
@@ -1907,5 +2320,10 @@
     buyShopBuff, weeklyExchange, fragmentToRelic,
     // 杂项
     chinaDate, unlockedSet, discoveredTotal, discoveredByBiome, rodTotalLevels,
+    // V3.2.7：每日专精任务 / 收藏奖励 / 自动出售 / 传奇鱼获
+    DAILY_NEED, DAILY_RARITIES, COLLECTION_BONUS_BP, LEGEND_MIN_RARITY,
+    ensureDailyQuest, dailyQuestPublic, progressDailyQuest,
+    collectionState, checkCollection, collectionTitles, titleName,
+    normalizeAutoSell, setAutoSell, legendPublic, clearLegend,
   };
 })();
