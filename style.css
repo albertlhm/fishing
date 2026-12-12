@@ -3086,6 +3086,7 @@ html, body { text-rendering: optimizeLegibility; }
 .hunt-banner .hb-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; }
 .hunt-banner .hb-name { font-size: 13px; font-weight: 600; color: var(--ink); }
 .hunt-banner .hb-meta { font-size: 11px; color: var(--dim); line-height: 1.5; }
+.hunt-banner .hb-refill { margin-top: 2px; color: var(--warn); font-size: 11px; line-height: 1.5; }
 .hunt-banner .hb-pct {
   flex: none; padding: 3px 8px; border-radius: 6px;
   background: var(--panel-3); color: var(--accent);

@@ -1592,11 +1592,15 @@
     const meta = noBait
       ? `${esc(plan.fish.biomeName)} · 当前 ${esc(cur.baitName)} 钓不到${plan.needBaits.length ? `，需要 ${esc(plan.needBaits.join(' / '))}` : '这一档稀有度，先换覆盖该稀有度的鱼饵'}`
       : `${esc(plan.fish.biomeName)} · ${esc(cur.baitName)} · ${esc(plan.weatherName)} · 同稀有度 ${plan.poolSize} 种均分${better}`;
+    // 挑中的饵库存为 0、靠自动补货撑着：明确告诉玩家下一杆会先补货，别以为卡住了
+    const refillNote = best.needRefill
+      ? `<span class="hb-refill">※ ${esc(best.baitName)} 库存 0，已开自动补货，下一杆会先补 ${num(best.refillQty)} 个再钓</span>` : '';
     return `<div class="hunt-banner${noBait ? ' warn' : ''}">
       <span class="hb-mark" aria-hidden="true">◎</span>
       <div class="hb-main">
         <span class="hb-name">追猎目标：${name} <span class="chip r-${f.r}">${RN(f.r)}</span></span>
         <span class="hb-meta">${meta}</span>
+        ${refillNote}
       </div>
       <strong class="hb-pct">${noBait ? '当前鱼饵钓不到' : `每杆约 ${chanceLabel(cur.chance)}`}</strong>
       ${noBait
@@ -1622,10 +1626,7 @@
       if ((s.codex[f.id] || 0) > 0) byR[f.r].got += 1;
     }
     const gotAll = Object.values(byR).reduce((a, x) => a + x.got, 0);
-    const coll = A.RARITY_ORDER.filter((r) => byR[r]).map((r) => {
-      const d = byR[r];
-      return `<span class="chip r-${r}" style="margin:2px 4px 2px 0">${RN(r)} ${d.got}/${d.total}</span>`;
-    }).join('');
+    // 顶部稀有度汇总与下方「鱼种」筛选按钮是同一组数字：不再渲染，避免桌面端重复
     const mrows = A.MASTERY_RARITIES.map((r) => {
       const e = node[r];
       const need = A.masteryRequired(r, e.lv);
@@ -1660,7 +1661,6 @@
     return `<div class="panel">
         <div class="panel-head"><h2>图鉴</h2><span class="hint">${esc(b.name)} ${gotAll}/${pool.length}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-        <div class="dex-coll-chips">${coll}</div>
         ${huntBanner()}
       </div>
       <div class="panel">

@@ -1012,12 +1012,17 @@
       .sort((a, b) => b.chance - a.chance || a.bait.price - b.bait.price || (a.bait.id < b.bait.id ? -1 : 1));
     const best = ranked[0] || { bait: baitById.get('bait_basic'), chance: 0 };
     const curBait = baitById.get(s.bait) || baitById.get('bait_basic');
+    // 挑中的饵若是零库存靠自动补货撑着，标记出来给横幅提示「下一杆先补货」
+    const bestStock = (s.baits[best.bait.id] && s.baits[best.bait.id].qty) || 0;
+    const bestRefill = baitRefillOf(best.bait.id);
+    const bestNeedRefill = !best.bait.unlimited && bestStock <= 0 && bestRefill.on && s.gold >= best.bait.price * bestRefill.qty;
     return {
       ok: true,
       fish: { id: f.id, name: f.n, rarity: f.r, biomeId: f.b, biomeName: (biomeById.get(f.b) || {}).name || f.b },
       best: {
         baitId: best.bait.id, baitName: best.bait.name, baitPrice: best.bait.price,
         chance: best.chance, owned: usable.some((b) => b.id === best.bait.id),
+        stock: bestStock, needRefill: bestNeedRefill, refillQty: bestRefill.qty,
       },
       current: { baitId: curBait.id, baitName: curBait.name, chance: chanceWith(curBait) },
       categoryFish: fishCategoryOf(best.bait),
