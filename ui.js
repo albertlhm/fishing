@@ -574,6 +574,36 @@
     if (nearBottom) fishDom.feed.scrollTop = fishDom.feed.scrollHeight;
   }
 
+  // 鱼饵用尽 / 自动补货 / 金币不足：在线与离线结算共用，避免离线分支漏掉提示
+  function pushBaitNotices(results) {
+    const fell = results.find((r) => r.baitFallback);
+    if (fell) {
+      const from = A.baitById.get(fell.baitFallback.from);
+      pushFeed({ type: 'sys', text: `※ ${from ? from.name : '鱼饵'}用尽，已切回基础饵`, cls: 'bad' });
+    }
+    const refill = results.find((r) => r.baitAutoRefill);
+    if (refill) {
+      const b = A.baitById.get(refill.baitAutoRefill.baitId);
+      const gAuto = A.state.baitAuto || { on: false };
+      const why = gAuto.on ? '全局补饵' : '自动补货';
+      pushFeed({ type: 'sys', text: `※ ${why} ${b.name} ×${num(refill.baitAutoRefill.qty)}（${num(b.price * refill.baitAutoRefill.qty)} 金）` });
+    }
+    // 开着补货但金币不够：明确告知为什么掉回基础饵（全局与单饵同规则）
+    if (fell && !refill) {
+      const from = A.baitById.get(fell.baitFallback.from);
+      const r = from ? A.baitRefillOf(from.id) : null;
+      // 离线结算期间金币会增长，用掉回当时的金币判断才准确
+      const goldAt = typeof fell.baitFallback.gold === 'number' ? fell.baitFallback.gold : A.state.gold;
+      if (r && r.on && from && !from.unlimited && goldAt < from.price * r.qty) {
+        pushFeed({
+          type: 'sys',
+          text: `※ 金币不足 ${cn(from.price * r.qty)}，无法补 ${num(r.qty)} 个 ${from.name}`,
+          cls: 'bad',
+        });
+      }
+    }
+  }
+
   function pushResults(results) {
     let ups = 0;
     const mastery = [];
@@ -612,30 +642,7 @@
       toast(`★ 集齐 ${doneColl.collection.name} 全图鉴`, true);
       playChime('mythic');
     }
-    const fell = results.find((r) => r.baitFallback);
-    if (fell) {
-      const from = A.baitById.get(fell.baitFallback.from);
-      pushFeed({ type: 'sys', text: `※ ${from ? from.name : '鱼饵'}用尽，已切回基础饵`, cls: 'bad' });
-    }
-    const refill = results.find((r) => r.baitAutoRefill);
-    if (refill) {
-      const b = A.baitById.get(refill.baitAutoRefill.baitId);
-      const gAuto = A.state.baitAuto || { on: false };
-      const why = gAuto.on ? '全局补饵' : '自动补货';
-      pushFeed({ type: 'sys', text: `※ ${why} ${b.name} ×${num(refill.baitAutoRefill.qty)}（${num(b.price * refill.baitAutoRefill.qty)} 金）` });
-    }
-    // 全局补饵开启但金币不够：明确告知为什么掉回基础饵
-    if (fell && !refill) {
-      const gAuto = A.state.baitAuto || { on: false, qty: 100 };
-      const from = A.baitById.get(fell.baitFallback.from);
-      if (gAuto.on && from && !from.unlimited && A.state.gold < from.price * gAuto.qty) {
-        pushFeed({
-          type: 'sys',
-          text: `※ 金币不足 ${cn(from.price * gAuto.qty)}，无法补 ${num(gAuto.qty)} 个 ${from.name}`,
-          cls: 'bad',
-        });
-      }
-    }
+    pushBaitNotices(results);
     updateHud();
     updateSideStats();
   }
@@ -2211,7 +2218,7 @@
       case 'autobait': {
         const bag = s.baits[id];
         const on = !(bag && bag.auto);
-        const r = A.setAutoRefill(on, 100);
+        const r = A.setAutoRefill(id, on, 100);
         if (r.ok) toast(`${A.baitById.get(id).name} 自动补货已${on ? '开启' : '关闭'}（每次 100）`, true);
         else toast(r.msg, false);
         updateHud();
@@ -2620,6 +2627,8 @@
               toast(`★ ${RN(r.rarity)}　${nm}`, true);
             }
           }
+          // 和在线结算共用鱼饵提示：用尽切回基础饵 / 自动补货 / 金币不足
+          pushBaitNotices(res.results);
           if (res.ended) pushFeed({ type: 'sys', text: `这一轮 ${num(before.totalCasts)} 杆已钓完`, cls: 'good' });
           // 离线结算卡片：杆数 / 金币 / 经验 / 鱼获 / 最高稀有度
           showOfflineCard({

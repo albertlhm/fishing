@@ -851,10 +851,12 @@
       return fishCategoryOf(bait) * (rp ? rp.probability : 0) / pool.length;
     }
 
-    const auto = s.baitAuto || { on: false, qty: 100 };
-    const usable = D.baits.filter((b) => b.unlimited ||
-      (s.baits[b.id] && s.baits[b.id].qty > 0) ||
-      (auto.on && s.gold >= b.price * Math.max(1, auto.qty || 100)));
+    // 和抛竿结算用同一套补货规则：全局补饵优先，否则看该饵自己的自动补货开关
+    const usable = D.baits.filter((b) => {
+      if (b.unlimited || (s.baits[b.id] && s.baits[b.id].qty > 0)) return true;
+      const refill = baitRefillOf(b.id);
+      return refill.on && s.gold >= b.price * refill.qty;
+    });
     const ranked = usable.map((b) => ({ bait: b, chance: chanceWith(b) }))
       .sort((a, b) => b.chance - a.chance || a.bait.price - b.bait.price || (a.bait.id < b.bait.id ? -1 : 1));
     const best = ranked[0] || { bait: baitById.get('bait_basic'), chance: 0 };
@@ -1186,10 +1188,9 @@
 
     if (bait && !bait.unlimited) {
       const bag = s.baits[bait.id] || { qty: 0, auto: false, autoQty: 100 };
-      // 全局自动补饵优先；未开启时才看该鱼饵自己的开关
-      const gAuto = s.baitAuto || { on: false, qty: 100 };
-      const refillOn = gAuto.on || bag.auto;
-      const refillQty = Math.max(1, (gAuto.on ? gAuto.qty : bag.autoQty) || 100);
+      const refill = baitRefillOf(bait.id);
+      const refillOn = refill.on;
+      const refillQty = refill.qty;
       if (bag.qty > 0) {
         bag.qty -= 1;
         s.baits[bait.id] = bag;
@@ -1209,7 +1210,7 @@
         const from = bait.id;
         s.bait = 'bait_basic';
         bait = baitById.get('bait_basic');
-        baitFallback = { from, to: 'bait_basic' };
+        baitFallback = { from, to: 'bait_basic', gold: s.gold };
       }
     }
 
@@ -2179,14 +2180,24 @@
     return { ok: true, msg: `换上 ${def.name}。` };
   }
 
-  function setAutoRefill(onOff, qty) {
-    const id = state.bait;
-    const def = baitById.get(id);
-    if (!def || def.unlimited) return { ok: false, msg: '基础饵无需补货。' };
+  // 补货规则：全局补饵优先；未开启时才看该鱼饵自己的开关。结算与追猎共用，避免两处判断不一致。
+  function baitRefillOf(id) {
     const bag = state.baits[id] || { qty: 0, auto: false, autoQty: 100 };
+    const gAuto = state.baitAuto || { on: false, qty: 100 };
+    return {
+      on: Boolean(gAuto.on || bag.auto),
+      qty: Math.max(1, (gAuto.on ? gAuto.qty : bag.autoQty) || 100),
+    };
+  }
+
+  function setAutoRefill(id, onOff, qty) {
+    const baitId = id || state.bait;
+    const def = baitById.get(baitId);
+    if (!def || def.unlimited) return { ok: false, msg: '基础饵无需补货。' };
+    const bag = state.baits[baitId] || { qty: 0, auto: false, autoQty: 100 };
     bag.auto = onOff;
     if (qty) bag.autoQty = Math.max(1, qty);
-    state.baits[id] = bag;
+    state.baits[baitId] = bag;
     save();
     return { ok: true, msg: `${def.name} 自动补货 ${onOff ? '开启' : '关闭'}（每次补 ${bag.autoQty}）。` };
   }
@@ -2436,7 +2447,7 @@
     maximumFishQuantity, computeRareFishHardPity, gearStatsAtLevel, gearUpgradeCost, qualityStarsFor,
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
     load, save, on, settle, startRun, stopRun, rename, normalizeName,
-    sellFish, sellFishMany, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
+    sellFish, sellFishMany, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto, baitRefillOf,
     sellGearMany,
     unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear, watersidePublic,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,
