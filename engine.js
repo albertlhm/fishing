@@ -869,6 +869,13 @@
       current: { baitId: curBait.id, baitName: curBait.name, chance: chanceWith(curBait) },
       categoryFish: fishCategoryOf(best.bait),
       poolSize: pool.length,
+      rarityIndex,
+      // 哪些鱼饵的稀有度区间覆盖这条鱼；用于「当前鱼饵钓不到」的具体建议
+      reachableBaits: D.baits.filter((b) => rarityIndex >= b.min && rarityIndex <= b.max).map((b) => b.id),
+      needBaits: D.baits
+        .filter((b) => !b.unlimited && rarityIndex >= b.min && rarityIndex <= b.max &&
+          (rarityIndex >= 5 ? b.luck >= 500 : b.price >= 100))
+        .map((b) => b.name),
       weatherId: weather.id,
       weatherName: weather.name,
       at,
@@ -892,12 +899,18 @@
     // 换图后重新计算一次，横幅显示的就是当前真实配置
     const after = huntPlan(fishId);
     plan.after = after;
+    let msg = `已切到 ${plan.fish.biomeName}${plan.switchedBait ? `，换上 ${after.best.baitName}` : ''}。`;
+    if (after.best.chance <= 0) {
+      msg += after.needBaits.length
+        ? ` 当前鱼饵钓不到这一档，需要 ${after.needBaits.join(' / ')}。`
+        : ' 当前鱼饵钓不到这一档，先换覆盖该稀有度的鱼饵。';
+    }
     return {
       ok: true,
       fish: plan.fish,
       plan: after,
       switchedBait: Boolean(plan.switchedBait),
-      msg: `已切到 ${plan.fish.biomeName}${plan.switchedBait ? `，换上 ${after.best.baitName}` : ''}。`,
+      msg,
     };
   }
 
@@ -2282,6 +2295,34 @@
     return { ok: true, msg: `分解 ${g.name}，获得 ${fmt(value)} 金币。`, gold: value };
   }
 
+  // 批量分解：按 id 一次处理多件，只写一次存档。
+  // 已装备的装备直接跳过（戒指占 ring1 / ring2 之一），不会动 state.equipped。
+  function sellGearMany(ids) {
+    if (!Array.isArray(ids) || !ids.length) return { ok: false, msg: '没有选中任何装备。' };
+    const want = new Set(ids);
+    const worn = new Set(Object.values(state.equipped).filter(Boolean));
+    let gold = 0;
+    let count = 0;
+    let skipped = 0;
+    state.gear = state.gear.filter((g) => {
+      if (!want.has(g.id)) return true;
+      if (worn.has(g.id)) { skipped += 1; return true; }
+      gold += GEAR_SELL[g.rarity] || 0;
+      count += 1;
+      return false;
+    });
+    if (!count) {
+      return { ok: false, msg: '选中的装备里没有可分解的（已装备的会跳过）。' };
+    }
+    state.gold += gold;
+    save();
+    return {
+      ok: true,
+      gold, count, skipped,
+      msg: `分解 ${fmt(count)} 件装备，获得 ${fmt(gold)} 金币${skipped ? `；${fmt(skipped)} 件已装备已跳过` : ''}。`,
+    };
+  }
+
   function allocate(stat, points) {
     if (!STAT_NAME[stat]) return { ok: false, msg: '属性只有 力量 / 智力 / 运气 / 耐力。' };
     let n = Math.max(1, points || 1);
@@ -2396,6 +2437,7 @@
     gearSellValue: (rarity) => GEAR_SELL[rarity] || 0,
     load, save, on, settle, startRun, stopRun, rename, normalizeName,
     sellFish, sellFishMany, buyRod, equipRod, upgradeRod, rodUpgradeCostFor, buyBait, selectBait, setAutoRefill, setBaitAuto,
+    sellGearMany,
     unlockBiome, gotoBiome, equipGear, unequip, upgradeGear, sellGear, watersidePublic,
     allocate, buyStatPoint, resetStats, checkin, exportSave, importSave, reset, today,
     fmt,

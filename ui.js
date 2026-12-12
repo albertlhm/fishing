@@ -122,6 +122,11 @@
     bagLimit: 60,
     bagSel: new Set(),
     bagMulti: false,
+    // V3.3.0：装备批量分解（与鱼篓多选同一套交互）
+    gearSel: new Set(),
+    gearMulti: false,
+    gearSort: 'rarity',
+    gearLimit: 60,
     // V3.2.8：当前追猎目标（只存在内存里，不写存档）
     huntFishId: null,
     // V3.2.7：清空传奇鱼获的二次确认
@@ -478,6 +483,14 @@
   }
 
   // ---------- 渲染入口 ----------
+  // V3.3.0：换 innerHTML 会重置滚动位置。这里统一保存/恢复；
+  // 真正切页时由 setTab() 在渲染后显式置 0。
+  function setScreenHtml(html) {
+    const top = screenEl.scrollTop;
+    screenEl.innerHTML = html;
+    screenEl.scrollTop = top;
+  }
+
   function render() {
     document.body.dataset.tab = view.tab;
     if (view.tab === 'fish') {
@@ -489,7 +502,7 @@
       map: renderMap, bag: renderBag, gear: renderGear, rod: renderRod, bait: renderBait,
       stats: renderStats, quest: renderQuests, ach: renderAch, codex: renderCodex, shop: renderShop, more: renderMore,
     };
-    screenEl.innerHTML = (map[view.tab] || renderFish)();
+    setScreenHtml((map[view.tab] || renderFish)());
     sideEl.innerHTML = '';
     sideDom = null;
   }
@@ -640,7 +653,7 @@
     const bag = s.baits[s.bait];
     const xpPct = Math.round((weather.xp - 1) * 100);
 
-    screenEl.innerHTML = `
+    setScreenHtml(`
       <section class="panel fishing-main">
         <div class="fish-top">
           <div class="fish-map">
@@ -688,7 +701,7 @@
       <details class="panel history" open>
         <summary><span>钓获记录</span><small>最近 140 条</small></summary>
         <div class="feed" id="feed" role="log" aria-live="polite" aria-relevant="additions" aria-label="钓获记录"></div>
-      </details>`;
+      </details>`);
 
     fishDom = {
       feed: $('feed'), btn: $('runbtn'), meta: $('runmeta'), bar: $('runbar'),
@@ -1109,11 +1122,15 @@
 
   // ---------- 装备 ----------
   function gearList() {
-    return A.state.gear.slice().sort((a, b) => RI(b.rarity) - RI(a.rarity) || b.quality - a.quality);
+    const byLevel = view.gearSort === 'level';
+    return A.state.gear.slice().sort((a, b) => byLevel
+      ? b.level - a.level || RI(b.rarity) - RI(a.rarity) || b.quality - a.quality
+      : RI(b.rarity) - RI(a.rarity) || b.quality - a.quality || b.level - a.level);
   }
   function renderGear() {
     const list = gearList();
     const equipped = A.state.equipped;
+    const worn = new Set(Object.values(equipped).filter(Boolean));
     const slots = ['head', 'chest', 'legs', 'boots', 'gloves', 'ring1', 'ring2', 'amulet', 'charm'];
     const slotHtml = slots.map((sl) => {
       const g = list.find((x) => x.id === equipped[sl]);
@@ -1127,14 +1144,38 @@
         <div class="cards" style="margin-bottom:12px">${slotHtml}</div>
         <div class="empty">还没有装备。中级及以上鱼饵才有机会钓上装备。</div></div>`;
     }
-    const rows = list.slice(0, 60).map((g, i) => {
-      const isOn = Object.values(equipped).includes(g.id);
+
+    const visible = list.slice(0, view.gearLimit);
+    const chosen = list.filter((g) => view.gearSel.has(g.id) && !worn.has(g.id));
+    const refund = chosen.reduce((a, g) => a + A.gearSellValue(g.rarity), 0);
+    const sorts = [['rarity', '稀有度'], ['level', '等级']].map(([k, label]) =>
+      `<button class="btn sm${view.gearSort === k ? ' on' : ''}" data-act="gearsort" data-id="${k}">${label}</button>`).join('');
+    const tools = `<div class="bag-tools gear-tools">
+      <div class="bag-sorts">${sorts}</div>
+      <button class="btn sm${view.gearMulti ? ' on' : ''}" data-act="gearmulti">${view.gearMulti ? '退出多选' : '多选'}</button>
+    </div>`;
+    const selBar = view.gearMulti
+      ? `<div class="bag-selbar gear-selbar">
+          <span class="note">已选 <b>${num(chosen.length)}</b> 件 · 返还 <b>${cn(refund)}</b> 金</span>
+          <button class="btn sm" data-act="gearselall">全选当前</button>
+          <button class="btn sm" data-act="gearselnone"${chosen.length ? '' : ' disabled'}>清空</button>
+          <button class="btn sm on" data-act="gearsell"${chosen.length ? '' : ' disabled'}>分解选中</button>
+        </div>`
+      : '';
+
+    const rows = visible.map((g, i) => {
+      const isOn = worn.has(g.id);
+      const picked = view.gearSel.has(g.id) && !isOn;
       const rc = 'r-' + g.rarity;
       const eff = A.gearStatsAtLevel(g.stats, g.level);
       const st = Object.entries(eff).filter(([, v]) => v > 0)
         .map(([k, v]) => `${A.STAT_NAME[k].slice(0, 1)}+${v}`).join(' ');
       const upCost = g.level >= 10 ? null : A.gearUpgradeCost(g.rarity, g.level);
-      return `<div class="row${isOn ? ' cur' : ''}">
+      const box = view.gearMulti
+        ? `<span class="pick"><input type="checkbox" data-act="gearpick" data-id="${g.id}"${picked ? ' checked' : ''}${isOn ? ' disabled' : ''} aria-label="${isOn ? '已装备，不能分解' : '选择这件装备'}"></span>`
+        : '';
+      return `<div class="row bag-row${picked ? ' picked' : ''}${isOn ? ' cur' : ''}">
+        ${box}
         <span class="idx">${String(i + 1).padStart(2, '0')}</span>
         <div class="main">
           <span class="name ${rc}">${esc(g.name)} <span class="chip ${rc}">${RN(g.rarity)}</span>
@@ -1150,10 +1191,16 @@
         </div>
       </div>`;
     }).join('');
+    const more = list.length > visible.length
+      ? `<div class="panel-actions"><button class="btn sm" data-act="gearmore">再显示 ${Math.min(60, list.length - visible.length)} 件（共 ${list.length} 件）</button></div>`
+      : '';
+
     return `<div class="panel"><div class="panel-head"><h2>身上</h2><span class="hint">在下方列表里点击穿戴</span></div>
         <div class="cards">${slotHtml}</div></div>
-      <div class="panel"><div class="panel-head"><h2>装备 · ${list.length} 件</h2><span class="hint">分解返还金币</span></div>
-        <div class="rows">${rows}</div></div>`;
+      <div class="panel"><div class="panel-head"><h2>装备 · ${list.length} 件</h2><span class="hint">分解返还金币 · 已装备的不会分解</span></div>
+        ${tools}${selBar}
+        <div class="rows gear-rows">${rows}</div>${more}
+      </div>`;
   }
 
   // ---------- 鱼竿 ----------
@@ -1496,7 +1543,7 @@
             <span class="dex-tag ${rc}">${RN(f.r)}</span>
             <span class="dex-name">???</span>
             <span class="dex-desc">还没钓到过这种鱼。</span>
-            <span class="dex-meta">售价 ${cn(f.p)}</span>
+            <span class="dex-meta">未发现 · 价格钓到后解锁</span>
           </div>
           ${huntBtn}
         </div>`;
@@ -1526,16 +1573,25 @@
     if (!f || !plan.ok) return '';
     const cur = plan.current;
     const best = plan.best;
-    const better = best.baitId !== cur.baitId && best.chance > cur.chance
+    // 没钓到过的鱼保持剪影：横幅也不能把名字写出来
+    const discovered = (A.state.codex[id] || 0) > 0;
+    const name = discovered ? esc(f.n) : '???';
+    const noBait = best.chance <= 0;
+    const better = !noBait && best.baitId !== cur.baitId && best.chance > cur.chance
       ? ` · 换 ${esc(best.baitName)} 可到 ${chanceLabel(best.chance)}` : '';
-    return `<div class="hunt-banner">
+    const meta = noBait
+      ? `${esc(plan.fish.biomeName)} · 当前 ${esc(cur.baitName)} 钓不到${plan.needBaits.length ? `，需要 ${esc(plan.needBaits.join(' / '))}` : '这一档稀有度，先换覆盖该稀有度的鱼饵'}`
+      : `${esc(plan.fish.biomeName)} · ${esc(cur.baitName)} · ${esc(plan.weatherName)} · 同稀有度 ${plan.poolSize} 种均分${better}`;
+    return `<div class="hunt-banner${noBait ? ' warn' : ''}">
       <span class="hb-mark" aria-hidden="true">◎</span>
       <div class="hb-main">
-        <span class="hb-name">追猎目标：${esc(f.n)} <span class="chip r-${f.r}">${RN(f.r)}</span></span>
-        <span class="hb-meta">${esc(plan.fish.biomeName)} · ${esc(cur.baitName)} · ${esc(plan.weatherName)} · 同稀有度 ${plan.poolSize} 种均分${better}</span>
+        <span class="hb-name">追猎目标：${name} <span class="chip r-${f.r}">${RN(f.r)}</span></span>
+        <span class="hb-meta">${meta}</span>
       </div>
-      <strong class="hb-pct">每杆约 ${chanceLabel(cur.chance)}</strong>
-      <button class="btn sm primary" data-act="tab" data-id="fish">去钓鱼</button>
+      <strong class="hb-pct">${noBait ? '当前鱼饵钓不到' : `每杆约 ${chanceLabel(cur.chance)}`}</strong>
+      ${noBait
+        ? '<button class="btn sm primary" data-act="tab" data-id="bait">去买饵</button>'
+        : '<button class="btn sm primary" data-act="tab" data-id="fish">去钓鱼</button>'}
       <button class="btn sm ghost" data-act="huntclear">取消</button>
     </div>`;
   }
@@ -1763,7 +1819,7 @@
           <span class="i"><b>开始钓鱼</b>：每 6 秒自动抛一杆，一轮杆数 = max(100, 耐力×2)</span>
           <span class="i"><b>收杆结算</b>：随时结束本轮；关掉页面会按同样速度离线结算</span>
           <span class="i"><b>水边行囊</b>：钓鱼途中点「行囊」，可随时换图、换饵、换竿、换装备，本轮进度不清零</span>
-          <span class="i"><b>快捷键</b>：空格开始 / 收杆，1–9 切页，Ctrl+S 导出存档</span>
+          <span class="i"><b>快捷键</b>：空格开始 / 收杆，1–9 / 0 / - / = 切页（0 图鉴、- 成就），Ctrl+S 导出存档</span>
           <span class="h">养成</span>
           <span class="i"><b>地图</b>：等级 + 金币双门槛解锁，越深处单杆金币越多</span>
           <span class="i"><b>鱼竿 / 鱼饵 / 装备</b>：鱼竿按级加属性；鱼饵决定稀有度区间与能否出遗物、装备、宝箱</span>
@@ -1796,7 +1852,7 @@
         </div>
         <div class="side-title" style="margin-top:12px">自动出售</div>
         ${autoSellBar()}
-        <p class="note" style="margin-top:8px">快捷键：空格开始 / 收杆 · 1–9 切页 · Ctrl+S 导出存档 · Esc 关闭弹窗。</p>
+        <p class="note" style="margin-top:8px">快捷键：空格开始 / 收杆 · 1–9 / 0 / - / = 切页（0 图鉴、- 成就）· Ctrl+S 导出存档 · Esc 关闭弹窗。</p>
       </div>
       <div class="panel"><div class="panel-head"><h2>累计</h2></div><div class="cards">${stats}</div></div>
       <div class="panel">
@@ -2070,6 +2126,34 @@
         return;
       }
 
+      // ---- V3.3.0 装备批量分解 ----
+      case 'gearsort': view.gearSort = id; view.gearLimit = 60; view.gearSel.clear(); render(); return;
+      case 'gearmore': view.gearLimit += 60; render(); return;
+      case 'gearmulti': view.gearMulti = !view.gearMulti; if (!view.gearMulti) view.gearSel.clear(); render(); return;
+      case 'gearpick': {
+        if (Object.values(A.state.equipped).includes(id)) return;
+        if (view.gearSel.has(id)) view.gearSel.delete(id); else view.gearSel.add(id);
+        render();
+        return;
+      }
+      case 'gearselall': {
+        const worn = new Set(Object.values(A.state.equipped).filter(Boolean));
+        for (const g of gearList().slice(0, view.gearLimit)) if (!worn.has(g.id)) view.gearSel.add(g.id);
+        render();
+        return;
+      }
+      case 'gearselnone': view.gearSel.clear(); render(); return;
+      case 'gearsell': {
+        const r = A.sellGearMany([...view.gearSel]);
+        toast(r.msg, r.ok);
+        if (r.ok) {
+          view.gearSel.clear();
+          updateHud();
+          render();
+        }
+        return;
+      }
+
       // ---- V3.2.6 图鉴：稀有度筛选 / 搜索 / 加载更多 ----
       case 'codexrarity': view.codexRarity = id; view.codexLimit = 60; render(); return;
       case 'codexmore': view.codexLimit += 60; render(); return;
@@ -2087,7 +2171,8 @@
         view.codexRarity = 'all';
         view.codexQuery = '';
         render();
-        toast(`${r.msg} 每杆约 ${chanceLabel(r.plan.current.chance)}`, true);
+        const reachable = r.plan.best.chance > 0;
+        toast(reachable ? `${r.msg} 每杆约 ${chanceLabel(r.plan.current.chance)}` : r.msg, reachable);
         return;
       }
       case 'huntclear': view.huntFishId = null; render(); return;
@@ -2452,9 +2537,10 @@
       handleAct('toggleRun');
       return;
     }
-    // 1–9：切页（按侧栏顺序）
-    if (/^[1-9]$/.test(e.key)) {
-      const idx = Number(e.key) - 1;
+    // 1–9 / 0 / - / =：12 个页签都可直接切（按侧栏顺序）
+    const tabKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
+    const idx = tabKeys.indexOf(e.key);
+    if (idx >= 0) {
       const flat = NAV.flatMap((g) => g.items);
       const target = flat[idx];
       if (target) { e.preventDefault(); setTab(target.id); }

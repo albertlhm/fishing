@@ -2188,7 +2188,8 @@ html, body { font-size: 14px; line-height: 1.6; }
   from { transform: scale(0); opacity: .65; }
   to { transform: scale(1); opacity: 0; }
 }
-.screen > .panel { animation: panel-in .22s ease both; }
+/* V3.3.0：原来挂在每个 panel 上，render() 重建节点会导致整屏反复淡入。
+   改到常驻的 #screen 上（见文件末尾），这里不再给 panel 加动画。 */
 .num-flash { animation: num-flash .65s ease; }
 .rare-pop { animation: rare-pop 1s ease; }
 .toast.show { animation: toast-in .22s ease both; }
@@ -2318,7 +2319,7 @@ html.nav-collapsed .collapse-btn .ic { transform: scaleX(-1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .screen > .panel, .num-flash, .rare-pop, .toast.show, .ui-ripple,
+  .screen, .screen > .panel, .num-flash, .rare-pop, .toast.show, .ui-ripple,
   .tab .ic, .dock-item .ic, .collapse-btn .ic,
   .catch.b-legendary::after, .catch.b-mythic::after,
   .catch.b-exotic::after, .catch.b-arcane::after {
@@ -2806,9 +2807,6 @@ body:not(.js-ready) .app { display: none; }
 /* ---------- 手机端：工具条与列表 ---------- */
 @media (max-width: 900px) {
   .dex-list { grid-template-columns: 1fr; }
-  /* V3.2.8：顶部摘要 chip 与下方稀有度筛选按钮重复，手机上藏掉摘要，
-     第一条鱼直接上移约 250px。 */
-  .dex-coll-chips { display: none; }
   .bag-tools .bag-search { flex: 1 1 100%; }
   .bag-sorts { flex: 1 1 auto; }
   .dist-row { grid-template-columns: 78px minmax(0, 1fr) auto; gap: 6px; }
@@ -3077,3 +3075,30 @@ html, body { text-rendering: optimizeLegibility; }
   .hunt-banner .hb-pct { margin-right: auto; }
   .hunt-btn { min-height: 34px; padding: 0 9px; font-size: 11px; }
 }
+
+/* ===================================================================
+   V3.2.9 追猎剧透修复 / 不可达鱼饵提示 / 全端图鉴去重
+   =================================================================== */
+/* 顶部摘要 chip 和「鱼种」里的筛选按钮是同一组数字，桌面 / 手机都不再重复 */
+.dex-coll-chips { display: none; }
+
+.hunt-banner.warn {
+  border-color: rgba(244, 201, 93, .45);
+  background: var(--gold-soft);
+}
+.hunt-banner.warn .hb-mark,
+.hunt-banner.warn .hb-pct { color: var(--gold); }
+.hunt-banner.warn .hb-pct { background: var(--panel-3); }
+
+/* ===================================================================
+   V3.3.0 侧栏累计统计不溢出 / 入场动画只播一次
+   =================================================================== */
+/* 22px 等宽数字下 4 列每格只有 35px 内容宽，四位数带千分位会压到隔壁 */
+@media (min-width: 901px) {
+  .sidepanel .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.stat-cell .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* #screen 是常驻节点：动画挂在它上面只在首次加载播一次，
+   不再因为每次 render() 换 innerHTML 而重播 220ms 淡入。 */
+.screen { animation: panel-in .22s ease both; }
