@@ -49,8 +49,22 @@
     { id: 'silver', name: '银箱', mult: 35 },
     { id: 'gold', name: '金箱', mult: 50 },
   ];
-  // 签到奖励里的三个宝箱名对应的档位
-  const CHECKIN_CHEST_TIERS = { '魔法宝箱': 'silver', '神话宝箱': 'gold', '奥术宝箱': 'gold' };
+  // 原版装备宝箱（seed/run.ts CHESTS）：背包实物，开箱按千分比权重出装备
+  // payment: 每种货币的单价与每日限购；arcane 连续 1500 次没出奥秘强制保底
+  const CHEST_DEFS = [
+    { id: 'rusted', name: '锈蚀宝箱', payments: { gold: { price: 25000, limit: null } },
+      weights: { common: 600, uncommon: 250, fine: 100, rare: 40, epic: 10 } },
+    { id: 'magic', name: '魔法宝箱', payments: { gold: { price: 250000, limit: null } },
+      weights: { uncommon: 200, fine: 400, rare: 200, epic: 150, legendary: 40, mythic: 10 } },
+    { id: 'mysterious', name: '神话宝箱', payments: { gold: { price: 500000, limit: null } },
+      weights: { fine: 400, rare: 300, epic: 200, legendary: 75, mythic: 20, exotic: 5 } },
+    { id: 'arcane', name: '奥术宝箱', payments: {
+      gold: { price: 1000000, limit: 50 }, relic: { price: 800, limit: 25 }, fragment: { price: 80, limit: 25 },
+    }, weights: { fine: 50, rare: 350, epic: 400, legendary: 160, mythic: 30, exotic: 9, arcane: 1 } },
+  ];
+  const CHEST_BY_ID = new Map(CHEST_DEFS.map((c) => [c.id, c]));
+  const ARCANE_CHEST_HARD_PITY = 1500;
+  const CHEST_CURRENCY_NAME = { gold: '金币', relic: '遗物', fragment: '碎片' };
   const PITY_STRENGTH = { startsAt: 15000, capsAt: 50000, step: 5000, bonuses: { mythic: 0.05, exotic: 0.1, arcane: 0.25 } };
   const LEVEL_EXP = (level) => Math.floor(100 + 29.0908424 * Math.pow(level, 1.5614014));
   const STAT_COST_PER_POINT = 10000;
@@ -99,11 +113,11 @@
   const CHECKIN_REWARDS = [
     { day: 1, gold: 100000, relics: 50, fragments: 0, chest: null },
     { day: 2, gold: 100000, relics: 0, fragments: 10, chest: null },
-    { day: 3, gold: 0, relics: 0, fragments: 0, chest: '魔法宝箱', chestGold: 350000 },
+    { day: 3, gold: 0, relics: 0, fragments: 0, chest: '魔法宝箱' },
     { day: 4, gold: 0, relics: 200, fragments: 0, chest: null },
-    { day: 5, gold: 0, relics: 0, fragments: 0, chest: '神话宝箱', chestGold: 1000000 },
+    { day: 5, gold: 0, relics: 0, fragments: 0, chest: '神话宝箱' },
     { day: 6, gold: 0, relics: 0, fragments: 25, chest: null },
-    { day: 7, gold: 0, relics: 0, fragments: 0, chest: '奥术宝箱', chestGold: 2500000 },
+    { day: 7, gold: 0, relics: 0, fragments: 0, chest: '奥术宝箱' },
   ];
 
   // ================= 遗物商店（routes/shop.ts + seed/run.ts）=================
@@ -450,6 +464,10 @@
       fishValue: {},
       // 遗物商店：生效中的增益 + 本周兑换记录（按周 key 存，跨周自动失效）
       shop: { buffs: [], exchange: {} },
+      // 原版装备宝箱：背包里的实物 + 奥术宝箱保底计数 + 今日各货币已买数
+      chestBag: { rusted: 0, magic: 0, mysterious: 0, arcane: 0 },
+      chestPity: 0,
+      chestBought: {},
       // V3.2.7：每日专精任务 / 任务额外给的专精点 / 收藏奖励 / 自动出售 / 鱼获对比 / 传奇鱼获
       dailyQuest: null,
       talentExtra: 0,
@@ -500,6 +518,18 @@
       if (raw.exchange && typeof raw.exchange === 'object') out.exchange = raw.exchange;
     }
     return out;
+  }
+
+  // 旧档兼容：宝箱背包 / 保底 / 今日限购。只增不改，跨天自动清空当日计数
+  function normalizeChestBag(rawBag, rawPity, rawBought) {
+    const bag = { rusted: 0, magic: 0, mysterious: 0, arcane: 0 };
+    if (rawBag && typeof rawBag === 'object') {
+      for (const k of Object.keys(bag)) bag[k] = Math.max(0, Math.floor(Number(rawBag[k]) || 0));
+    }
+    const d = today();
+    const bought = rawBought && rawBought.date === d && rawBought.counts && typeof rawBought.counts === 'object'
+      ? rawBought.counts : {};
+    return { bag, pity: Math.max(0, Math.floor(Number(rawPity) || 0)), bought };
   }
 
   // 旧档兼容：补齐全局自动补饵字段，默认关闭（与原版一致），不改任何已有数值
@@ -656,6 +686,117 @@
     return { ok: true, msg: `${qty} 碎片兑换 ${gained} 遗物成功。` };
   }
 
+  // ================= 装备宝箱（原版 inventory.ts openChest / seed CHESTS）=================
+  function chestPublic() {
+    if (!state.chestBought || state.chestBought.date !== today()) {
+      state.chestBought = { date: today(), counts: {} };
+    }
+    const counts = state.chestBought.counts;
+    return CHEST_DEFS.map((def) => ({
+      id: def.id, name: def.name,
+      owned: state.chestBag[def.id] || 0,
+      weights: Object.assign({}, def.weights),
+      payments: Object.keys(def.payments).map((cur) => ({
+        currency: cur, name: CHEST_CURRENCY_NAME[cur], price: def.payments[cur].price,
+        limit: def.payments[cur].limit,
+        bought: counts[def.id + ':' + cur] || 0,
+        remaining: def.payments[cur].limit == null ? null : Math.max(0, def.payments[cur].limit - (counts[def.id + ':' + cur] || 0)),
+      })),
+      pity: def.id === 'arcane' ? { cur: state.chestPity || 0, max: ARCANE_CHEST_HARD_PITY } : null,
+    }));
+  }
+
+  function buyChest(id, currency, qty) {
+    const def = CHEST_BY_ID.get(id);
+    if (!def) return { ok: false, msg: '没有这种宝箱。' };
+    const pay = def.payments[currency];
+    if (!pay) return { ok: false, msg: `${def.name} 不支持这种货币。` };
+    qty = Math.floor(Number(qty));
+    if (!Number.isFinite(qty) || qty <= 0) return { ok: false, msg: '数量无效。' };
+    if (pay.limit != null) {
+      const bought = (state.chestBought.counts[id + ':' + currency] || 0);
+      if (bought + qty > pay.limit) return { ok: false, msg: `今日限购 ${pay.limit} 个，还可买 ${Math.max(0, pay.limit - bought)} 个。` };
+    }
+    const cost = pay.price * qty;
+    const field = currency === 'gold' ? 'gold' : currency === 'relic' ? 'relics' : 'fragments';
+    if (state[field] < cost) return { ok: false, msg: `${CHEST_CURRENCY_NAME[currency]}不足，需要 ${fmt(cost)}。` };
+    state[field] -= cost;
+    state.chestBag[id] = (state.chestBag[id] || 0) + qty;
+    if (pay.limit != null) {
+      const key = id + ':' + currency;
+      state.chestBought.counts[key] = (state.chestBought.counts[key] || 0) + qty;
+    }
+    save();
+    return { ok: true, msg: `购入 ${def.name} ×${qty}，花费 ${fmt(cost)} ${CHEST_CURRENCY_NAME[currency]}。` };
+  }
+
+  // 按千分比权重抽稀有度，再用现有装备生成逻辑造一件装备
+  function rollChestGear(def, forcedRarity) {
+    const weights = def.weights;
+    let rarity = null;
+    if (forcedRarity && weights[forcedRarity]) {
+      rarity = forcedRarity;
+    } else {
+      const total = Object.values(weights).reduce((a, b) => a + b, 0);
+      let roll = rand() * total;
+      for (const [r, w] of Object.entries(weights)) {
+        roll -= w;
+        if (roll < 0) { rarity = r; break; }
+      }
+      if (!rarity) rarity = Object.keys(weights)[0];
+    }
+    const tpl = pick(GEAR_TEMPLATES);
+    const quality = Math.floor(rand() * 101);
+    return {
+      id: 'g' + (state.gearSeq++),
+      templateId: tpl.id,
+      name: tpl.name,
+      slot: tpl.slot,
+      rarity,
+      quality,
+      stars: qualityStarsFor(quality),
+      stats: rollGearStats(tpl.id, quality, rarity),
+      level: 0,
+      biomeId: null,
+      at: Date.now(),
+      chest: true,
+    };
+  }
+
+  function openChest(id, qty) {
+    const def = CHEST_BY_ID.get(id);
+    if (!def) return { ok: false, msg: '没有这种宝箱。' };
+    qty = Math.floor(Number(qty));
+    if (!Number.isFinite(qty) || qty <= 0) qty = 1;
+    const owned = state.chestBag[id] || 0;
+    if (qty > owned) return { ok: false, msg: `${def.name} 只有 ${owned} 个。` };
+    const gears = [];
+    let forced = 0;
+    for (let i = 0; i < qty; i += 1) {
+      let forceArcane = null;
+      if (id === 'arcane' && (state.chestPity || 0) + 1 >= ARCANE_CHEST_HARD_PITY) {
+        forceArcane = 'arcane';
+        state.chestPity = 0;
+      }
+      const g = rollChestGear(def, forceArcane);
+      if (forceArcane) forced += 1;
+      if (id === 'arcane') {
+        if (g.rarity === 'arcane') state.chestPity = 0;
+        else state.chestPity = (state.chestPity || 0) + 1;
+      }
+      state.gear.push(g);
+      gears.push(g);
+    }
+    state.chestBag[id] = owned - qty;
+    state.totalChests = (state.totalChests || 0) + qty;
+    state.tally.chestsOpened = (state.tally.chestsOpened || 0) + qty;
+    state.totalGear = (state.totalGear || 0) + qty;
+    save();
+    const best = gears.reduce((a, g) => RARITY_ORDER.indexOf(g.rarity) > RARITY_ORDER.indexOf(a.rarity) ? g : a, gears[0]);
+    const msg = `开启 ${def.name} ×${qty}，得到 ${qty} 件装备，最高 ${RARITY_NAME[best.rarity]}「${best.name}」${forced ? '（含奥秘保底）' : ''}。`;
+    return { ok: true, gears, best, forced, msg };
+  }
+
   let state = null;
   const listeners = new Set();
   function emit(type, payload) { for (const fn of listeners) fn(type, payload); }
@@ -677,6 +818,8 @@
         state.fishValue = parsed.fishValue && typeof parsed.fishValue === 'object' ? parsed.fishValue : {};
         state.shop = normalizeShop(parsed.shop);
         state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
+        const chest = normalizeChestBag(parsed.chestBag, parsed.chestPity, parsed.chestBought);
+        state.chestBag = chest.bag; state.chestPity = chest.pity; state.chestBought = { date: today(), counts: chest.bought };
         state.tally = Object.assign(newTally(), parsed.tally || {});
         state.tally.weatherCasts = (parsed.tally && parsed.tally.weatherCasts) || {};
         state.tally.baitCasts = (parsed.tally && parsed.tally.baitCasts) || {};
@@ -2414,25 +2557,21 @@
       cycle = diff === 1 ? (state.checkin.cycle % 7) + 1 : 1;
     }
     const reward = CHECKIN_REWARDS[cycle - 1];
-    // 第 3/5/7 天的宝箱以前只写文案、不发奖励：现在按档位立刻开启，计入宝箱与成就统计
-    const chestTier = reward.chest
-      ? (CHEST_TIERS.find((x) => x.id === CHECKIN_CHEST_TIERS[reward.chest]) || CHEST_TIERS[0])
-      : null;
-    const chestGold = reward.chest ? (reward.chestGold || chestTier.mult * 10000) : 0;
-    state.gold += reward.gold + chestGold;
+    // 原版第 3/5/7 天给的是实物装备宝箱（魔法 / 神话 / 奥术），进背包、可自己开
+    state.gold += reward.gold;
     state.relics += reward.relics;
     state.fragments += reward.fragments;
+    let chestId = null;
     if (reward.chest) {
-      state.totalChests = (state.totalChests || 0) + 1;
-      state.tally.chestsOpened = (state.tally.chestsOpened || 0) + 1;
+      chestId = { '魔法宝箱': 'magic', '神话宝箱': 'mysterious', '奥术宝箱': 'arcane' }[reward.chest] || null;
+      if (chestId) state.chestBag[chestId] = (state.chestBag[chestId] || 0) + 1;
     }
     state.checkin.last = t;
     state.checkin.cycle = cycle;
     save();
     return {
-      ok: true, cycle, reward, chestGold,
-      chestTier: chestTier ? chestTier.id : null,
-      msg: `第 ${cycle} 天签到：金币 +${fmt(reward.gold + chestGold)}${reward.chest ? `（${reward.chest}已开启 · ${chestTier.name} ${chestTier.mult}×）` : ''}，遗物 +${fmt(reward.relics)}，碎片 +${fmt(reward.fragments)}。`,
+      ok: true, cycle, reward, chestId,
+      msg: `第 ${cycle} 天签到：金币 +${fmt(reward.gold)}，遗物 +${fmt(reward.relics)}，碎片 +${fmt(reward.fragments)}${chestId ? `，${reward.chest} ×1（已放进商店页宝箱柜）` : ''}。`,
     };
   }
 
@@ -2456,6 +2595,8 @@
       state.fishValue = parsed.fishValue || {};
       state.shop = normalizeShop(parsed.shop);
       state.baitAuto = normalizeBaitAuto(parsed.baitAuto);
+      const chest = normalizeChestBag(parsed.chestBag, parsed.chestPity, parsed.chestBought);
+      state.chestBag = chest.bag; state.chestPity = chest.pity; state.chestBought = { date: today(), counts: chest.bought };
       state.tally.autoSoldCount = (parsed.tally && parsed.tally.autoSoldCount) || 0;
       state.tally.autoSoldGold = (parsed.tally && parsed.tally.autoSoldGold) || 0;
       state.tally.dailyQuestDone = (parsed.tally && parsed.tally.dailyQuestDone) || 0;
@@ -2482,7 +2623,7 @@
   window.ARC = {
     D, RARITY_ORDER, RARITY_NAME, STAT_NAME, SLOT_NAME, GEAR_TEMPLATES,
     LEVEL_EXP, levelMultiplier, CAST_INTERVAL_MS, WEATHER_CYCLE_MS,
-    MASTERY_RARITIES, CHECKIN_REWARDS, CHEST_TIERS, CHECKIN_CHEST_TIERS, pickChestTier,
+    MASTERY_RARITIES, CHECKIN_REWARDS, CHEST_TIERS, pickChestTier,
     fishById, fishPool, fishByBiome, biomeById, rodById, baitById, weatherById,
     get state() { return state; },
     stats, statsOverview, effectiveStats, masteryNode, masteryRequired, masteryTargetFish, masteryBonus,
@@ -2509,6 +2650,8 @@
     SHOP_BUFFS, WEEKLY_EXCHANGE_CONFIG, FRAGMENT_WEEKLY_LIMIT, RELICS_PER_FRAGMENT,
     weekStartInfo, weeklyUnitPrice, weeklyExchangeCost, activeBuffs, shopPublic,
     buyShopBuff, weeklyExchange, fragmentToRelic,
+    // 装备宝箱（原版实物开箱）
+    CHEST_DEFS, ARCANE_CHEST_HARD_PITY, CHEST_CURRENCY_NAME, chestPublic, buyChest, openChest,
     // 杂项
     chinaDate, unlockedSet, discoveredTotal, discoveredByBiome, rodTotalLevels,
     // V3.2.7：每日专精任务 / 收藏奖励 / 自动出售 / 传奇鱼获

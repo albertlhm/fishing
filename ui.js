@@ -112,6 +112,8 @@
     tab: 'fish', codexBiome: null, confirmReset: false,
     questPeriod: 'daily', achCat: 'all', achOnlyClaimable: false,
     shopQty: { relic: 1, fragment: 1, frag: 1 },
+    chestQty: 1,
+    chestCur: {},
     drawerOpen: false,
     // V3.2.6：图鉴 / 鱼篓的筛选、排序与多选状态
     codexRarity: 'all',
@@ -544,7 +546,7 @@
       const g = r.gear;
       const st = Object.entries(g.stats).filter(([, v]) => v > 0)
         .map(([k, v]) => `${A.STAT_NAME[k].slice(0, 1)}+${v}`).join(' ');
-      return `<div class="catch ${bc}"><span class="t ${rc}">装备</span>` +
+      return `<div class="catch ${bc}"><span class="t ${rc}">${r.chestOpen ? '开箱' : '装备'}</span>` +
         `<span class="n ${rc}">${esc(g.name)} <span class="gsub">${A.SLOT_NAME[g.slot]}·${'★'.repeat(g.stars)} ${st}</span></span>` +
         `<span class="g">+${num(r.gold)}</span><span class="x">+${num(r.exp)}<u>经验</u></span></div>`;
     }
@@ -1711,6 +1713,43 @@
   function renderShop() {
     const p = A.shopPublic();
     const b = p.balances;
+
+    // 原版装备宝箱：背包里的实物，可买可开；开箱按权重出装备，奥术有 1500 保底
+    const chestCards = A.chestPublic().map((c) => {
+      const weights = Object.entries(c.weights)
+        .filter(([, w]) => w > 0)
+        .sort((a, b2) => A.RARITY_ORDER.indexOf(b2[0]) - A.RARITY_ORDER.indexOf(a[0]))
+        .map(([r, w]) => `<span class="r-${r}">${A.RARITY_NAME[r]} ${w / 10}%</span>`).join(' · ');
+      const payOpts = c.payments.map((pay) => {
+        const cur = view.chestCur[c.id] || pay.currency;
+        const afford = (pay.currency === 'gold' ? b.gold : pay.currency === 'relic' ? b.relics : b.fragments) >= pay.price * view.chestQty;
+        const soldOut = pay.remaining === 0;
+        return `<option value="${pay.currency}" ${cur === pay.currency ? 'selected' : ''}>${pay.name} ${num(pay.price)}${pay.remaining != null ? ` · 今日余 ${num(pay.remaining)}` : ''}</option>`;
+      }).join('');
+      const canOpen = c.owned > 0;
+      const pityText = c.pity ? `<span class="chest-pity">奥秘保底 ${num(c.pity.cur)}/${num(c.pity.max)}（还差 ${num(Math.max(0, c.pity.max - c.pity.cur))} 次必出）</span>` : '';
+      return `<div class="chest-card">
+        <div class="chest-card-top">
+          <span class="chest-icon" aria-hidden="true">◈</span>
+          <div class="chest-copy">
+            <h3>${esc(c.name)} <b>×${num(c.owned)}</b></h3>
+            <p>权重：${weights}</p>
+            ${pityText}
+          </div>
+        </div>
+        <div class="chest-actions">
+          <select class="qty-sel" data-act="chestcur" data-id="${c.id}" aria-label="${esc(c.name)}货币">
+            ${payOpts}
+          </select>
+          <select class="qty-sel" data-act="chestqty" aria-label="购买数量">
+            ${[1, 10, 50, 100].map((n) => `<option value="${n}" ${n === view.chestQty ? 'selected' : ''}>买 ${n}</option>`).join('')}
+          </select>
+          <button class="btn sm" data-act="buychest" data-id="${c.id}">购买</button>
+          <button class="btn sm primary" data-act="openchest" data-id="${c.id}" ${canOpen ? '' : 'disabled'}>开启 ${canOpen ? Math.min(view.chestQty, c.owned) : 0} 个</button>
+        </div>
+      </div>`;
+    }).join('');
+
     const buffCards = A.SHOP_BUFFS.map((d) => {
       const bal = d.currency === 'fragment' ? b.fragments : b.relics;
       const afford = bal >= d.price;
@@ -1762,6 +1801,10 @@
         <div class="buff-active"><span class="k">生效中</span><div>${active}</div></div>
       </div>
       <div class="panel">
+        <div class="panel-head"><h2>宝箱柜</h2><span class="hint">原版实物宝箱 · 按权重开出装备 · 奥术 1500 次保底</span></div>
+        <div class="chest-list">${chestCards}</div>
+      </div>
+      <div class="panel">
         <div class="panel-head"><h2>临时增益</h2><span class="hint">购买后立即生效，可续期</span></div>
         <div class="shop-grid">${buffCards}</div>
       </div>
@@ -1805,7 +1848,7 @@
       if (c.gold) parts.push(cn(c.gold) + '金');
       if (c.relics) parts.push(c.relics + '遗物');
       if (c.fragments) parts.push(c.fragments + '碎片');
-      if (c.chest) parts.push(`${c.chest}（${cn(c.chestGold || 0)} 金）`);
+      if (c.chest) parts.push(`${c.chest} ×1（去商店开）`);
       return `<div class="day${done ? ' done' : ''}${today ? ' today' : ''}"><b>第${c.day}天</b>${parts.join('<br>')}</div>`;
     }).join('');
     const ov = A.statsOverview();
@@ -2262,6 +2305,34 @@
       case 'weeklyex': after(A.weeklyExchange(id, view.shopQty[id] || 1)); return;
       case 'fragex': after(A.fragmentToRelic(view.shopQty.frag || 1)); return;
 
+      case 'buychest': {
+        const cur = view.chestCur[id] || 'gold';
+        const r = A.buyChest(id, cur, view.chestQty);
+        toast(r.msg, r.ok);
+        if (r.ok) { refreshBadges(); updateHud(); render(); }
+        return;
+      }
+      case 'openchest': {
+        const r = A.openChest(id, Math.min(view.chestQty, A.state.chestBag[id] || 0));
+        if (!r.ok) { toast(r.msg, false); return; }
+        toast(r.msg, true);
+        for (const g of r.gears) {
+          pushFeed({
+            type: 'catch',
+            r: { kind: 'gear', rarity: g.rarity, gear: g, gold: 0, exp: 0, at: Date.now(), chestOpen: true },
+          });
+        }
+        if (r.best && A.RARITY_ORDER.indexOf(r.best.rarity) >= 6) {
+          flashTitle(r.best.name, A.RARITY_NAME[r.best.rarity]);
+          playChime(A.RARITY_ORDER.indexOf(r.best.rarity) >= 7 ? 'mythic' : 'rare');
+        }
+        refreshBadges();
+        updateHud();
+        updateSideStats();
+        render();
+        return;
+      }
+
       case 'theme': toggleTheme(); return;
       case 'sound': {
         const on = !soundOn();
@@ -2288,8 +2359,8 @@
       }
       case 'checkin': {
         const r = A.checkin();
-        if (r.ok && r.chestGold) {
-          pushFeed({ type: 'sys', text: `${r.reward.chest}已开启 · +${num(r.chestGold)} 金币，计入宝箱统计`, cls: 'good' });
+        if (r.ok && r.reward.chest) {
+          pushFeed({ type: 'sys', text: `${r.reward.chest} ×1 已放进宝箱柜，去「遗物商店 → 宝箱柜」开启`, cls: 'good' });
         }
         after(r);
         return;
@@ -2346,6 +2417,18 @@
   }
 
   document.addEventListener('change', (e) => {
+    const chestCurSel = e.target.closest('[data-act="chestcur"]');
+    if (chestCurSel) {
+      view.chestCur[chestCurSel.dataset.id] = chestCurSel.value;
+      render();
+      return;
+    }
+    const chestQtySel = e.target.closest('[data-act="chestqty"]');
+    if (chestQtySel) {
+      view.chestQty = Math.max(1, Number(chestQtySel.value) || 1);
+      render();
+      return;
+    }
     const el = e.target.closest('[data-act="shopqty"]');
     if (el) {
       view.shopQty[el.dataset.id] = Number(el.value) || 1;

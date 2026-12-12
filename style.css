@@ -2313,6 +2313,23 @@ html.nav-collapsed .collapse-btn .ic { transform: scaleX(-1); }
 .shop-ex-next b { color: var(--gold); font-variant-numeric: tabular-nums; }
 .shop-ex-buy { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .qty-sel { height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; }
+/* V3.3.3 宝箱柜：原版实物装备宝箱 */
+.chest-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.chest-card { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, var(--panel-2), var(--panel)); }
+.chest-card:hover { border-color: var(--line-strong); }
+.chest-card-top { display: flex; align-items: flex-start; gap: 10px; }
+.chest-icon { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; background: var(--gold-soft); color: var(--gold); font-size: 22px; }
+.chest-copy { flex: 1 1 auto; min-width: 0; }
+.chest-copy h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
+.chest-copy h3 b { margin-left: 6px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.chest-copy p { margin: 4px 0 0; color: var(--dim); font-size: 11px; line-height: 1.55; }
+.chest-pity { display: inline-block; margin-top: 4px; color: var(--warn); font-size: 11px; }
+.chest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.chest-actions .btn { flex: none; }
+@media (max-width: 620px) {
+  .chest-list { grid-template-columns: 1fr; }
+  .chest-actions { gap: 6px; }
+}
 @media (max-width: 620px) {
   .shop-grid { grid-template-columns: 1fr; }
   .shop-ex-buy { margin-left: 0; width: 100%; justify-content: flex-end; }
