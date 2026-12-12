@@ -806,6 +806,101 @@
     return { gold, exp };
   }
 
+  // ---------- 图鉴追猎（V3.2.8） ----------
+  // 纯计算：按当前水域 / 天气 / 幸运 / 鱼饵权重，算「某一杆钓到这条鱼」的概率。
+  // 不写存档，图鉴卡片与追猎横幅共用。
+  function huntPlan(fishId, nowMs) {
+    const f = fishById.get(fishId);
+    if (!f) return { ok: false, msg: '没有这种鱼。' };
+    const s = state;
+    const at = nowMs || Date.now();
+    const { weather } = weatherFor(f.b, at);
+    const eff = effectiveStats();
+    const rodDef = rodById.get(s.rod);
+    const gearRodMult = rodDef && rodDef.gearMult ? rodDef.gearMult : 1;
+    const chestRodMult = rodDef && rodDef.chestMult ? rodDef.chestMult : 1;
+    const pool = fishPool.get(f.b + ':' + f.r) || [];
+    if (!pool.length) return { ok: false, msg: '这条鱼不在任何水域里。' };
+    const rarityIndex = RARITY_ORDER.indexOf(f.r);
+
+    // 鱼饵会开启遗物 / 装备 / 宝箱类别，所以用每套饵自己的开关算鱼获类别概率
+    function fishCategoryOf(bait) {
+      const cats = categoryProbabilities({
+        allowsRelic: Boolean(bait && bait.relic),
+        allowsGear: Boolean(bait && bait.gear),
+        allowsChest: Boolean(bait && bait.chest),
+        gearRodMultiplier: gearRodMult,
+        chestRodMultiplier: chestRodMult,
+        weatherGearMultiplier: weather.gearCat,
+        weatherRelicMultiplier: weather.relicCat,
+      });
+      return (cats.find((x) => x.category === 'fish') || {}).probability || 0;
+    }
+
+    function chanceWith(bait) {
+      if (!bait || rarityIndex < bait.min || rarityIndex > bait.max) return 0;
+      const probs = fishRarityProbabilities({
+        minRarityIndex: bait.min,
+        maxRarityIndex: bait.max,
+        selectedLuck: eff.luck,
+        baitLuck: bait.luck,
+        baitMultipliers: bait.mult,
+        weatherMultipliers: weather.rarity,
+      });
+      const rp = probs.find((p) => p.rarity === f.r);
+      return fishCategoryOf(bait) * (rp ? rp.probability : 0) / pool.length;
+    }
+
+    const auto = s.baitAuto || { on: false, qty: 100 };
+    const usable = D.baits.filter((b) => b.unlimited ||
+      (s.baits[b.id] && s.baits[b.id].qty > 0) ||
+      (auto.on && s.gold >= b.price * Math.max(1, auto.qty || 100)));
+    const ranked = usable.map((b) => ({ bait: b, chance: chanceWith(b) }))
+      .sort((a, b) => b.chance - a.chance || a.bait.price - b.bait.price || (a.bait.id < b.bait.id ? -1 : 1));
+    const best = ranked[0] || { bait: baitById.get('bait_basic'), chance: 0 };
+    const curBait = baitById.get(s.bait) || baitById.get('bait_basic');
+    return {
+      ok: true,
+      fish: { id: f.id, name: f.n, rarity: f.r, biomeId: f.b, biomeName: (biomeById.get(f.b) || {}).name || f.b },
+      best: {
+        baitId: best.bait.id, baitName: best.bait.name, baitPrice: best.bait.price,
+        chance: best.chance, owned: usable.some((b) => b.id === best.bait.id),
+      },
+      current: { baitId: curBait.id, baitName: curBait.name, chance: chanceWith(curBait) },
+      categoryFish: fishCategoryOf(best.bait),
+      poolSize: pool.length,
+      weatherId: weather.id,
+      weatherName: weather.name,
+      at,
+    };
+  }
+
+  // 一键追猎：切到目标水域 + 换上当前能用的、权重最高的鱼饵。只改已有字段。
+  function huntFish(fishId) {
+    const plan = huntPlan(fishId);
+    if (!plan.ok) return { ok: false, msg: plan.msg };
+    const f = fishById.get(fishId);
+    if (!state.unlocked[f.b]) {
+      return { ok: false, needUnlock: true, biomeId: f.b, msg: `${plan.fish.biomeName} 还没解锁，先去地图页解锁。` };
+    }
+    const go = gotoBiome(f.b);
+    if (!go.ok) return go;
+    if (plan.best.baitId && plan.best.baitId !== state.bait && plan.best.chance > 0) {
+      const pickBait = selectBait(plan.best.baitId);
+      if (pickBait.ok) plan.switchedBait = true;
+    }
+    // 换图后重新计算一次，横幅显示的就是当前真实配置
+    const after = huntPlan(fishId);
+    plan.after = after;
+    return {
+      ok: true,
+      fish: plan.fish,
+      plan: after,
+      switchedBait: Boolean(plan.switchedBait),
+      msg: `已切到 ${plan.fish.biomeName}${plan.switchedBait ? `，换上 ${after.best.baitName}` : ''}。`,
+    };
+  }
+
   function stats() {
     const rs = rodStats(state);
     const gs = { strength: 0, intelligence: 0, luck: 0, endurance: 0 };
@@ -2325,5 +2420,7 @@
     ensureDailyQuest, dailyQuestPublic, progressDailyQuest,
     collectionState, checkCollection, collectionTitles, titleName,
     normalizeAutoSell, setAutoSell, legendPublic, clearLegend,
+    // V3.2.8：图鉴追猎（按权重估算单杆概率，一键换图换饵）
+    huntPlan, huntFish,
   };
 })();

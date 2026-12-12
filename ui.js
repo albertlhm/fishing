@@ -38,6 +38,8 @@
   const RN = (r) => A.RARITY_NAME[r] || r;
   const RI = (r) => A.RARITY_ORDER.indexOf(r);
   const pct = (a, b) => (b > 0 ? Math.min(100, (a / b) * 100) : 0);
+  // V3.2.8：把单杆概率压成短标签，极小概率不显示成 0%
+  const chanceLabel = (p) => !p || p <= 0 ? '0%' : p < 0.0001 ? '<0.01%' : (p * 100).toFixed(p < 0.01 ? 2 : 1) + '%';
 
   // ---------- 程序化鱼形徽章 ----------
   // 1122 种鱼不可能配 1122 张照片（体积、版权、离线都不允许），所以按鱼 id 做哈希，
@@ -120,6 +122,8 @@
     bagLimit: 60,
     bagSel: new Set(),
     bagMulti: false,
+    // V3.2.8：当前追猎目标（只存在内存里，不写存档）
+    huntFishId: null,
     // V3.2.7：清空传奇鱼获的二次确认
     confirmLegend: false,
   };
@@ -641,7 +645,6 @@
         <div class="fish-top">
           <div class="fish-map">
             <span class="fish-map-name" id="w-map">${esc(biome.name)}</span>
-            <button class="btn sm ghost" data-act="tab" data-id="map">切换</button>
             <button class="btn sm ghost" data-act="pack" title="钓鱼途中也能换图、换饵、换竿、换装备">行囊</button>
           </div>
           <div class="fish-weather">
@@ -964,7 +967,7 @@
     }).join('');
     const hint = running ? '钓鱼中也能换图 · 下一杆生效' : '等级与金币双门槛解锁';
     return `<div class="panel"><div class="panel-head"><h2>水域</h2><span class="hint">${hint}</span></div>
-      <div class="rows">${rows}</div></div>`;
+      <div class="rows map-rows">${rows}</div></div>`;
   }
 
   // ---------- 鱼篓 ----------
@@ -1099,7 +1102,7 @@
       </div>
       ${selBar}
       ${autoBar}
-      <div class="rows">${rows}${empty}</div>${more}
+      <div class="rows bag-rows">${rows}${empty}</div>${more}
       <p class="note bag-tip">右键任意一行可快速卖 1 / 卖 10 / 全卖，或跳到图鉴查看。</p>
     </div>`;
   }
@@ -1485,8 +1488,9 @@
     const rows = shown.map((f) => {
       const got = (s.codex[f.id] || 0) > 0;
       const rc = 'r-' + f.r;
+      const huntBtn = `<button class="btn sm hunt-btn${view.huntFishId === f.id ? ' on' : ''}" data-act="hunt" data-id="${f.id}" title="切到这条鱼所在水域，并换上当前权重最高的鱼饵">${view.huntFishId === f.id ? '追猎中' : '追猎'}</button>`;
       if (!got) {
-        return `<div class="dex-item locked" aria-label="未发现">
+        return `<div class="dex-item locked${view.huntFishId === f.id ? ' hunting' : ''}" aria-label="未发现">
           ${fishArt(f, 'dex-art locked')}
           <div class="dex-text">
             <span class="dex-tag ${rc}">${RN(f.r)}</span>
@@ -1494,11 +1498,12 @@
             <span class="dex-desc">还没钓到过这种鱼。</span>
             <span class="dex-meta">售价 ${cn(f.p)}</span>
           </div>
+          ${huntBtn}
         </div>`;
       }
       const best = s.fishBest && s.fishBest[f.id];
       const bestTxt = best && best.qty > 1 ? ` · 单次最多 ${num(best.qty)} 条` : '';
-      return `<div class="dex-item">
+      return `<div class="dex-item${view.huntFishId === f.id ? ' hunting' : ''}">
         ${fishArt(f, 'dex-art')}
         <div class="dex-text">
           <span class="dex-tag ${rc}">${RN(f.r)}</span>
@@ -1506,9 +1511,33 @@
           <span class="dex-desc">${esc(f.d || '')}</span>
           <span class="dex-meta">售价 ${cn(f.p)} · 累计 ${num(s.codex[f.id] || 0)} 条${bestTxt}</span>
         </div>
+        ${huntBtn}
       </div>`;
     }).join('');
     return { rows, total: list.length, shown: shown.length };
+  }
+
+  // V3.2.8：追猎横幅——把图鉴从名单变成「下一竿去哪」的路线图
+  function huntBanner() {
+    const id = view.huntFishId;
+    if (!id) return '';
+    const f = A.fishById.get(id);
+    const plan = A.huntPlan(id);
+    if (!f || !plan.ok) return '';
+    const cur = plan.current;
+    const best = plan.best;
+    const better = best.baitId !== cur.baitId && best.chance > cur.chance
+      ? ` · 换 ${esc(best.baitName)} 可到 ${chanceLabel(best.chance)}` : '';
+    return `<div class="hunt-banner">
+      <span class="hb-mark" aria-hidden="true">◎</span>
+      <div class="hb-main">
+        <span class="hb-name">追猎目标：${esc(f.n)} <span class="chip r-${f.r}">${RN(f.r)}</span></span>
+        <span class="hb-meta">${esc(plan.fish.biomeName)} · ${esc(cur.baitName)} · ${esc(plan.weatherName)} · 同稀有度 ${plan.poolSize} 种均分${better}</span>
+      </div>
+      <strong class="hb-pct">每杆约 ${chanceLabel(cur.chance)}</strong>
+      <button class="btn sm primary" data-act="tab" data-id="fish">去钓鱼</button>
+      <button class="btn sm ghost" data-act="huntclear">取消</button>
+    </div>`;
   }
 
   function renderCodex() {
@@ -1565,7 +1594,8 @@
     return `<div class="panel">
         <div class="panel-head"><h2>图鉴</h2><span class="hint">${esc(b.name)} ${gotAll}/${pool.length}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-        <div>${coll}</div>
+        <div class="dex-coll-chips">${coll}</div>
+        ${huntBanner()}
       </div>
       <div class="panel">
         <div class="panel-head"><h2>鱼种</h2><span class="hint">已发现 ${gotAll} / 共 ${pool.length}</span></div>
@@ -2043,6 +2073,24 @@
       // ---- V3.2.6 图鉴：稀有度筛选 / 搜索 / 加载更多 ----
       case 'codexrarity': view.codexRarity = id; view.codexLimit = 60; render(); return;
       case 'codexmore': view.codexLimit += 60; render(); return;
+
+      // ---- V3.2.8 图鉴追猎 ----
+      case 'hunt': {
+        const r = A.huntFish(id);
+        if (!r.ok) {
+          toast(r.msg, false);
+          if (r.needUnlock) { view.codexBiome = r.biomeId; render(); }
+          return;
+        }
+        view.huntFishId = id;
+        view.codexBiome = r.fish.biomeId;
+        view.codexRarity = 'all';
+        view.codexQuery = '';
+        render();
+        toast(`${r.msg} 每杆约 ${chanceLabel(r.plan.current.chance)}`, true);
+        return;
+      }
+      case 'huntclear': view.huntFishId = null; render(); return;
 
       // ---- V3.2.7 自动出售 / 传奇鱼获 ----
       case 'autosell': {

@@ -2649,6 +2649,9 @@ body:not(.js-ready) .app { display: none; }
   body[data-tab="fish"] #screen { display: flex; flex-direction: column; }
   body[data-tab="fish"] #screen > .fishing-main { order: 1; }
   body[data-tab="fish"] #screen > .history { order: 2; }
+  /* V3.2.8：追踪面板没有 order 时默认 0，会抢在钓鱼主卡片前面，
+     手机上第一屏只剩它，开始钓鱼被挤到 900px 以下。固定排到最后。 */
+  body[data-tab="fish"] #screen > .track-panel { order: 3; }
 
   /* 主卡片内部：说明 → 开始 → 进度 → 状态 → 竿饵与属性 */
   .fishing-main { display: flex; flex-direction: column; }
@@ -2803,6 +2806,9 @@ body:not(.js-ready) .app { display: none; }
 /* ---------- 手机端：工具条与列表 ---------- */
 @media (max-width: 900px) {
   .dex-list { grid-template-columns: 1fr; }
+  /* V3.2.8：顶部摘要 chip 与下方稀有度筛选按钮重复，手机上藏掉摘要，
+     第一条鱼直接上移约 250px。 */
+  .dex-coll-chips { display: none; }
   .bag-tools .bag-search { flex: 1 1 100%; }
   .bag-sorts { flex: 1 1 auto; }
   .dist-row { grid-template-columns: 78px minmax(0, 1fr) auto; gap: 6px; }
@@ -3029,3 +3035,45 @@ html, body { text-rendering: optimizeLegibility; }
 .fish-art.legend-art { width: 29px; height: 29px; }
 /* 追踪面板的目标鱼的进度条不必占满整行 */
 .tk-dbar { flex: 0 1 160px; }
+
+/* ===================================================================
+   V3.2.8 宽屏列表：地图 / 鱼篓从单列满宽改为自适应多列
+   =================================================================== */
+@media (min-width: 1200px) {
+  .rows.map-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 6px;
+  }
+  .rows.bag-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+    gap: 6px;
+  }
+  .rows.map-rows > .row,
+  .rows.bag-rows > .row { min-width: 0; }
+}
+
+/* ---------- V3.2.8 图鉴追猎 ---------- */
+.hunt-btn { flex: none; align-self: flex-start; margin-left: auto; }
+.dex-item.hunting { border-color: var(--accent-line); background: var(--accent-soft); }
+.hunt-banner {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  margin-top: 10px; padding: 9px 11px;
+  border: 1px solid var(--accent-line); border-radius: 9px;
+  background: var(--accent-soft);
+}
+.hunt-banner .hb-mark { flex: none; color: var(--accent); font-size: 18px; line-height: 1; }
+.hunt-banner .hb-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; }
+.hunt-banner .hb-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.hunt-banner .hb-meta { font-size: 11px; color: var(--dim); line-height: 1.5; }
+.hunt-banner .hb-pct {
+  flex: none; padding: 3px 8px; border-radius: 6px;
+  background: var(--panel-3); color: var(--accent);
+  font-size: 12.5px; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .hunt-banner .hb-main { flex: 1 1 100%; }
+  .hunt-banner .hb-pct { margin-right: auto; }
+  .hunt-btn { min-height: 34px; padding: 0 9px; font-size: 11px; }
+}
