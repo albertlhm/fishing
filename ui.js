@@ -535,7 +535,8 @@
         `<span class="x">+${num(r.exp)}<u>经验</u></span></div>`;
     }
     if (r.kind === 'chest') {
-      return `<div class="catch ${bc}"><span class="t ${rc}">宝箱</span><span class="n">金币宝箱</span>` +
+      const tier = r.chestTier || 'wood';
+      return `<div class="catch ${bc}"><span class="t ${rc}">宝箱</span><span class="n chest-${tier}">${esc(r.chestName || '金币宝箱')}</span>` +
         `<span class="q">×${num(r.chests)}</span><span class="g">+${num(r.gold)}</span>` +
         `<span class="x">×${r.chestMult} 倍</span></div>`;
     }
@@ -900,8 +901,8 @@
       meta = `${RN(r.rarity)} · ×${num(r.relics)}`;
       gains = `<span>+${num(r.gold)} 金币</span><span class="xp">+${num(r.exp)} 经验</span>`;
     } else if (r.kind === 'chest') {
-      name = '金币宝箱';
-      meta = `${RN(r.rarity)} · ×${r.chestMult} 倍`;
+      name = esc(r.chestName || '金币宝箱');
+      meta = `${RN(r.rarity)} · ${name} · ×${r.chestMult} 倍`;
       gains = `<span>+${num(r.gold)} 金币</span>`;
     } else if (r.kind === 'gear') {
       name = esc(r.gear.name);
@@ -1804,7 +1805,7 @@
       if (c.gold) parts.push(cn(c.gold) + '金');
       if (c.relics) parts.push(c.relics + '遗物');
       if (c.fragments) parts.push(c.fragments + '碎片');
-      if (c.chest) parts.push(c.chest);
+      if (c.chest) parts.push(`${c.chest}（${cn(c.chestGold || 0)} 金）`);
       return `<div class="day${done ? ' done' : ''}${today ? ' today' : ''}"><b>第${c.day}天</b>${parts.join('<br>')}</div>`;
     }).join('');
     const ov = A.statsOverview();
@@ -2285,7 +2286,14 @@
         }
         return;
       }
-      case 'checkin': after(A.checkin()); return;
+      case 'checkin': {
+        const r = A.checkin();
+        if (r.ok && r.chestGold) {
+          pushFeed({ type: 'sys', text: `${r.reward.chest}已开启 · +${num(r.chestGold)} 金币，计入宝箱统计`, cls: 'good' });
+        }
+        after(r);
+        return;
+      }
 
       case 'export': {
         const str = A.exportSave();
@@ -2652,7 +2660,8 @@
     applySoundBtn();
     bindSearch('bag-search', (v) => { view.bagQuery = v; view.bagLimit = 60; }, true);
     bindSearch('codex-search', (v) => { view.codexQuery = v; view.codexLimit = 60; }, true);
-    setInterval(loop, 250);
+    // 倒计时显示到 0.1 秒，250ms 一刷会跳 0.2~0.3 秒；100ms 才跟得上
+    setInterval(loop, 100);
     setInterval(() => A.save(), 5000);
     window.addEventListener('beforeunload', () => A.save());
   }

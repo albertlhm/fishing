@@ -43,6 +43,14 @@
     legendary: [], mythic: [], exotic: [], arcane: [],
   };
   const CATEGORY_WEIGHTS = { fish: 980000, relic: 5000, gear: 10000, chest: 5000 };
+  // 宝箱分档（V3.3.2）：把原来 20~50 倍的连续随机拆成三档固定倍率
+  const CHEST_TIERS = [
+    { id: 'wood', name: '木箱', mult: 20 },
+    { id: 'silver', name: '银箱', mult: 35 },
+    { id: 'gold', name: '金箱', mult: 50 },
+  ];
+  // 签到奖励里的三个宝箱名对应的档位
+  const CHECKIN_CHEST_TIERS = { '魔法宝箱': 'silver', '神话宝箱': 'gold', '奥术宝箱': 'gold' };
   const PITY_STRENGTH = { startsAt: 15000, capsAt: 50000, step: 5000, bonuses: { mythic: 0.05, exotic: 0.1, arcane: 0.25 } };
   const LEVEL_EXP = (level) => Math.floor(100 + 29.0908424 * Math.pow(level, 1.5614014));
   const STAT_COST_PER_POINT = 10000;
@@ -91,11 +99,11 @@
   const CHECKIN_REWARDS = [
     { day: 1, gold: 100000, relics: 50, fragments: 0, chest: null },
     { day: 2, gold: 100000, relics: 0, fragments: 10, chest: null },
-    { day: 3, gold: 0, relics: 0, fragments: 0, chest: '魔法宝箱' },
+    { day: 3, gold: 0, relics: 0, fragments: 0, chest: '魔法宝箱', chestGold: 350000 },
     { day: 4, gold: 0, relics: 200, fragments: 0, chest: null },
-    { day: 5, gold: 0, relics: 0, fragments: 0, chest: '神话宝箱' },
+    { day: 5, gold: 0, relics: 0, fragments: 0, chest: '神话宝箱', chestGold: 1000000 },
     { day: 6, gold: 0, relics: 0, fragments: 25, chest: null },
-    { day: 7, gold: 0, relics: 0, fragments: 0, chest: '奥术宝箱' },
+    { day: 7, gold: 0, relics: 0, fragments: 0, chest: '奥术宝箱', chestGold: 2500000 },
   ];
 
   // ================= 遗物商店（routes/shop.ts + seed/run.ts）=================
@@ -1175,6 +1183,17 @@
     return weatherFor(state.biome, nowMs || Date.now());
   }
 
+  // 档位按水域在地图里的序号提升：越深的水越容易开到银箱 / 金箱
+  function pickChestTier(biomeId, randFn) {
+    const idx = Math.max(0, D.biomes.findIndex((b) => b.id === biomeId));
+    const pGold = 5 + idx * 2;
+    const pSilver = 20 + idx;
+    const r = (typeof randFn === 'function' ? randFn() : Math.random()) * 100;
+    if (r < pGold) return CHEST_TIERS[2];
+    if (r < pGold + pSilver) return CHEST_TIERS[1];
+    return CHEST_TIERS[0];
+  }
+
   function rollCast(nowMs) {
     const s = state;
     const biome = biomeById.get(s.biome);
@@ -1270,8 +1289,11 @@
       result.relics = 6 + Math.floor(rand() * 7);
       result.quantity = result.relics;
     } else if (result.kind === 'chest') {
+      const tier = pickChestTier(s.biome, rand);
       result.chests = 1;
-      result.chestMult = 20 + Math.floor(rand() * 31);
+      result.chestMult = tier.mult;
+      result.chestTier = tier.id;
+      result.chestName = tier.name;
     } else if (result.kind === 'gear') {
       const rarityIndex = RARITY_ORDER.indexOf(rarity);
       const tpl = pick(GEAR_TEMPLATES);
@@ -2174,10 +2196,18 @@
   function selectBait(id) {
     const def = baitById.get(id);
     if (!def) return { ok: false, msg: '没有这种鱼饵。' };
-    if (!def.unlimited && !(state.baits[id] && state.baits[id].qty > 0)) return { ok: false, msg: `${def.name} 数量为 0，先买一些。` };
+    const bag = state.baits[id] || { qty: 0, auto: false, autoQty: 100 };
+    // 零库存但开着自动补货（全局或本行）且金币够，也能换上：下一杆会先补货再钓
+    const refill = baitRefillOf(id);
+    const canRefill = refill.on && state.gold >= def.price * refill.qty;
+    const empty = !def.unlimited && !(bag.qty > 0);
+    if (empty && !canRefill) return { ok: false, msg: `${def.name} 数量为 0，先买一些或开启自动补货。` };
     state.bait = id;
     save();
-    return { ok: true, msg: `换上 ${def.name}。` };
+    return {
+      ok: true,
+      msg: `换上 ${def.name}${empty ? '（已开启自动补货，下一杆会先补货）' : ''}。`,
+    };
   }
 
   // 补货规则：全局补饵优先；未开启时才看该鱼饵自己的开关。结算与追猎共用，避免两处判断不一致。
@@ -2384,13 +2414,26 @@
       cycle = diff === 1 ? (state.checkin.cycle % 7) + 1 : 1;
     }
     const reward = CHECKIN_REWARDS[cycle - 1];
-    state.gold += reward.gold;
+    // 第 3/5/7 天的宝箱以前只写文案、不发奖励：现在按档位立刻开启，计入宝箱与成就统计
+    const chestTier = reward.chest
+      ? (CHEST_TIERS.find((x) => x.id === CHECKIN_CHEST_TIERS[reward.chest]) || CHEST_TIERS[0])
+      : null;
+    const chestGold = reward.chest ? (reward.chestGold || chestTier.mult * 10000) : 0;
+    state.gold += reward.gold + chestGold;
     state.relics += reward.relics;
     state.fragments += reward.fragments;
+    if (reward.chest) {
+      state.totalChests = (state.totalChests || 0) + 1;
+      state.tally.chestsOpened = (state.tally.chestsOpened || 0) + 1;
+    }
     state.checkin.last = t;
     state.checkin.cycle = cycle;
     save();
-    return { ok: true, cycle, reward, msg: `第 ${cycle} 天签到：金币 +${fmt(reward.gold)}，遗物 +${fmt(reward.relics)}，碎片 +${fmt(reward.fragments)}${reward.chest ? `，${reward.chest} ×1` : ''}。` };
+    return {
+      ok: true, cycle, reward, chestGold,
+      chestTier: chestTier ? chestTier.id : null,
+      msg: `第 ${cycle} 天签到：金币 +${fmt(reward.gold + chestGold)}${reward.chest ? `（${reward.chest}已开启 · ${chestTier.name} ${chestTier.mult}×）` : ''}，遗物 +${fmt(reward.relics)}，碎片 +${fmt(reward.fragments)}。`,
+    };
   }
 
   function exportSave() {
@@ -2439,7 +2482,7 @@
   window.ARC = {
     D, RARITY_ORDER, RARITY_NAME, STAT_NAME, SLOT_NAME, GEAR_TEMPLATES,
     LEVEL_EXP, levelMultiplier, CAST_INTERVAL_MS, WEATHER_CYCLE_MS,
-    MASTERY_RARITIES, CHECKIN_REWARDS,
+    MASTERY_RARITIES, CHECKIN_REWARDS, CHEST_TIERS, CHECKIN_CHEST_TIERS, pickChestTier,
     fishById, fishPool, fishByBiome, biomeById, rodById, baitById, weatherById,
     get state() { return state; },
     stats, statsOverview, effectiveStats, masteryNode, masteryRequired, masteryTargetFish, masteryBonus,
